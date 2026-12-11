@@ -45,6 +45,7 @@ jobs:
             -p:EnableCompressionInSingleFile=true `
             -o artifacts/${{ matrix.rid }}
           Get-ChildItem artifacts/${{ matrix.rid }} | Format-Table Name, Length -AutoSize | Out-String -Width 200
+          Get-ChildItem -Recurse "$env:USERPROFILE/.nuget/packages/microsoft.ml.onnxruntime*" -Include *.dll -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'win-(x64|arm64)' } | ForEach-Object { $_.FullName.Replace("$env:USERPROFILE/.nuget/packages/", '') } | Select-Object -First 30
           Copy-Item config.sample.json artifacts/${{ matrix.rid }}/
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.md artifacts/${{ matrix.rid }}/
           Compress-Archive -Path artifacts/${{ matrix.rid }}/* -DestinationPath TalkDrop-${{ matrix.rid }}.zip
