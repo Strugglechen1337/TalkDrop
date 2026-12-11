@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace TalkDrop.Engines.Npu;
@@ -6,7 +7,8 @@ namespace TalkDrop.Engines.Npu;
 /// Whisper log-mel features, identical to Hugging Face WhisperFeatureExtractor (80 mels, 30 s window):
 /// zero-pad to 480000 samples, STFT (n_fft 400, hop 160, periodic Hann, reflect padding),
 /// power spectrum, slaney mel filters (openai/whisper mel_filters.npz), log10, clamp to max-8, (x+4)/4.
-/// The algorithm was checked against transformers (max abs diff 1e-7).
+/// Performance: frames that only cover zero padding are skipped, frames run in parallel,
+/// DFT rows use SIMD dot products and the sparse mel filters only touch their non-zero bins.
 /// </summary>
 public static class LogMelSpectrogram
 {
@@ -20,126 +22,190 @@ public static class LogMelSpectrogram
     private const int NFreq = NFft / 2 + 1;
     private const int Pad = NFft / 2;
 
-    private static readonly Lazy<float[]> Filters = new(LoadFilters);
-    private static readonly Lazy<(double[] Cos, double[] Sin, double[] Window)> Tables = new(BuildTables);
+    private static readonly Lazy<Tables> Shared = new(Tables.Build);
 
     /// <summary>Returns features in [mel, frame] row-major order, shape (80, 3000).</summary>
     public static float[] Compute(ReadOnlySpan<float> audio)
     {
-        var filters = Filters.Value;
-        var (cos, sin, window) = Tables.Value;
-
+        var tables = Shared.Value;
         var len = Math.Min(audio.Length, NSamples);
-        var x = new float[NSamples];
-        audio[..len].CopyTo(x);
 
         var xp = new float[NSamples + 2 * Pad];
-        Array.Copy(x, 0, xp, Pad, NSamples);
+        audio[..len].CopyTo(xp.AsSpan(Pad));
         for (var i = 0; i < Pad; i++)
         {
-            xp[Pad - 1 - i] = x[i + 1];
-            xp[Pad + NSamples + i] = x[NSamples - 2 - i];
+            xp[Pad - 1 - i] = xp[Pad + i + 1];
+            xp[Pad + NSamples + i] = xp[Pad + NSamples - 2 - i];
         }
 
-        // Frames that only see zero padding have zero power; skip them.
+        // Frames that only see zero padding have zero power and are skipped.
         var lastFrame = len >= NSamples - 2 * NFft
             ? NFrames - 1
             : Math.Min(NFrames - 1, (len + Pad) / Hop + 1);
 
-        var mel = new double[NMels * NFrames];
-        var segment = new double[NFft];
-        var power = new double[NFreq];
+        var mel = new float[NMels * NFrames];
 
-        for (var t = 0; t <= lastFrame; t++)
-        {
-            var start = t * Hop;
-            for (var n = 0; n < NFft; n++)
+        Parallel.For(
+            0,
+            lastFrame + 1,
+            () => (Segment: new float[NFft], Power: new float[NFreq]),
+            (t, _, buffers) =>
             {
-                segment[n] = xp[start + n] * window[n];
-            }
-
-            for (var k = 0; k < NFreq; k++)
-            {
-                double re = 0, im = 0;
-                var row = k * NFft;
-                for (var n = 0; n < NFft; n++)
-                {
-                    re += cos[row + n] * segment[n];
-                    im += sin[row + n] * segment[n];
-                }
-
-                power[k] = re * re + im * im;
-            }
-
-            for (var m = 0; m < NMels; m++)
-            {
-                double sum = 0;
-                var row = m * NFreq;
-                for (var k = 0; k < NFreq; k++)
-                {
-                    sum += filters[row + k] * power[k];
-                }
-
-                mel[m * NFrames + t] = sum;
-            }
-        }
+                ComputeFrame(t, xp, tables, buffers.Segment, buffers.Power, mel);
+                return buffers;
+            },
+            _ => { });
 
         var result = new float[NMels * NFrames];
-        var max = double.MinValue;
+        var max = float.MinValue;
         for (var i = 0; i < mel.Length; i++)
         {
-            var v = Math.Log10(Math.Max(mel[i], 1e-10));
-            mel[i] = v;
+            var v = MathF.Log10(MathF.Max(mel[i], 1e-10f));
+            result[i] = v;
             if (v > max)
             {
                 max = v;
             }
         }
 
-        var floor = max - 8.0;
-        for (var i = 0; i < mel.Length; i++)
+        var floor = max - 8f;
+        for (var i = 0; i < result.Length; i++)
         {
-            result[i] = (float)((Math.Max(mel[i], floor) + 4.0) / 4.0);
+            result[i] = (MathF.Max(result[i], floor) + 4f) / 4f;
         }
 
         return result;
     }
 
-    private static float[] LoadFilters()
+    private static void ComputeFrame(int t, float[] xp, Tables tables, float[] segment, float[] power, float[] mel)
     {
-        using var stream = typeof(LogMelSpectrogram).Assembly.GetManifestResourceStream("TalkDrop.Engines.mel_filters_80.bin")
-                           ?? throw new InvalidOperationException("Embedded mel filters missing.");
-        using var ms = new MemoryStream();
-        stream.CopyTo(ms);
-        var bytes = ms.ToArray();
-        if (bytes.Length != NMels * NFreq * sizeof(float))
-        {
-            throw new InvalidOperationException("Mel filter resource has unexpected size.");
-        }
-
-        return MemoryMarshal.Cast<byte, float>(bytes).ToArray();
-    }
-
-    private static (double[] Cos, double[] Sin, double[] Window) BuildTables()
-    {
-        var cos = new double[NFreq * NFft];
-        var sin = new double[NFreq * NFft];
-        for (var k = 0; k < NFreq; k++)
-        {
-            for (var n = 0; n < NFft; n++)
-            {
-                var angle = 2.0 * Math.PI * k * n / NFft;
-                cos[k * NFft + n] = Math.Cos(angle);
-                sin[k * NFft + n] = Math.Sin(angle);
-            }
-        }
-
-        var window = new double[NFft];
+        var start = t * Hop;
         for (var n = 0; n < NFft; n++)
         {
-            window[n] = 0.5 - 0.5 * Math.Cos(2.0 * Math.PI * n / NFft);
+            segment[n] = xp[start + n] * tables.Window[n];
         }
 
-        return (cos, sin, window);
+        var seg = segment.AsSpan();
+        for (var k = 0; k < NFreq; k++)
+        {
+            var re = Dot(tables.Cos.AsSpan(k * NFft, NFft), seg);
+            var im = Dot(tables.Sin.AsSpan(k * NFft, NFft), seg);
+            power[k] = re * re + im * im;
+        }
+
+        for (var m = 0; m < NMels; m++)
+        {
+            var row = m * NFreq;
+            var sum = 0f;
+            for (var k = tables.FilterStart[m]; k < tables.FilterEnd[m]; k++)
+            {
+                sum += tables.Filters[row + k] * power[k];
+            }
+
+            mel[m * NFrames + t] = sum;
+        }
+    }
+
+    private static float Dot(ReadOnlySpan<float> a, ReadOnlySpan<float> b)
+    {
+        var width = Vector<float>.Count;
+        var acc = Vector<float>.Zero;
+        var i = 0;
+        var va = MemoryMarshal.Cast<float, Vector<float>>(a);
+        var vb = MemoryMarshal.Cast<float, Vector<float>>(b);
+        for (var v = 0; v < va.Length; v++)
+        {
+            acc += va[v] * vb[v];
+        }
+
+        i = va.Length * width;
+        var sum = Vector.Dot(acc, Vector<float>.One);
+        for (; i < a.Length; i++)
+        {
+            sum += a[i] * b[i];
+        }
+
+        return sum;
+    }
+
+    private sealed class Tables
+    {
+        public required float[] Cos { get; init; }
+        public required float[] Sin { get; init; }
+        public required float[] Window { get; init; }
+        public required float[] Filters { get; init; }
+        public required int[] FilterStart { get; init; }
+        public required int[] FilterEnd { get; init; }
+
+        public static Tables Build()
+        {
+            var cos = new float[NFreq * NFft];
+            var sin = new float[NFreq * NFft];
+            for (var k = 0; k < NFreq; k++)
+            {
+                for (var n = 0; n < NFft; n++)
+                {
+                    // (k*n) mod NFft keeps the angle small, so float tables stay exact enough.
+                    var angle = 2.0 * Math.PI * ((long)k * n % NFft) / NFft;
+                    cos[k * NFft + n] = (float)Math.Cos(angle);
+                    sin[k * NFft + n] = (float)Math.Sin(angle);
+                }
+            }
+
+            var window = new float[NFft];
+            for (var n = 0; n < NFft; n++)
+            {
+                window[n] = (float)(0.5 - 0.5 * Math.Cos(2.0 * Math.PI * n / NFft));
+            }
+
+            var filters = LoadFilters();
+            var startIdx = new int[NMels];
+            var endIdx = new int[NMels];
+            for (var m = 0; m < NMels; m++)
+            {
+                var s = 0;
+                var e = 0;
+                for (var k = 0; k < NFreq; k++)
+                {
+                    if (filters[m * NFreq + k] != 0f)
+                    {
+                        if (e == 0)
+                        {
+                            s = k;
+                        }
+
+                        e = k + 1;
+                    }
+                }
+
+                startIdx[m] = s;
+                endIdx[m] = e;
+            }
+
+            return new Tables
+            {
+                Cos = cos,
+                Sin = sin,
+                Window = window,
+                Filters = filters,
+                FilterStart = startIdx,
+                FilterEnd = endIdx,
+            };
+        }
+
+        private static float[] LoadFilters()
+        {
+            using var stream = typeof(LogMelSpectrogram).Assembly.GetManifestResourceStream("TalkDrop.Engines.mel_filters_80.bin")
+                               ?? throw new InvalidOperationException("Embedded mel filters missing.");
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            var bytes = ms.ToArray();
+            if (bytes.Length != NMels * NFreq * sizeof(float))
+            {
+                throw new InvalidOperationException("Mel filter resource has unexpected size.");
+            }
+
+            return MemoryMarshal.Cast<byte, float>(bytes).ToArray();
+        }
     }
 }

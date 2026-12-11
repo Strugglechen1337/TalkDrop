@@ -14,7 +14,13 @@ namespace TalkDrop.Engines.Npu;
 /// encoder: input_features (1,80,3000) -> k/v_cache_cross_i;
 /// decoder: input_ids, attention_mask (1,1,1,200), k/v_cache_self_i_in, k/v_cache_cross_i, position_ids
 ///          -> logits, k/v_cache_self_i_out.
-/// Tensor element types (float32/float16) and shapes are read from the model at load time.
+///
+/// Performance design:
+/// - all decoder buffers are OrtValues allocated once and reused; self-attention caches ping-pong
+///   between two buffer sets, so no tensor is allocated or copied per token in managed code;
+/// - the encoder writes its cross-attention caches straight into the decoder input buffers;
+/// - buffers come from the QNN HTP shared-memory allocator when available (zero-copy CPU/NPU);
+/// - a warm-up pass at load time initialises the NPU graphs so the first dictation is fast.
 /// </summary>
 public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
 {
@@ -26,54 +32,152 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
     private readonly NpuSettings _settings;
     private readonly WhisperTokenizer _tokenizer = WhisperTokenizer.Shared;
     private readonly object _runLock = new();
+    private readonly RunOptions _runOptions = new();
+    private readonly OrtAllocator? _sharedAllocator;
+    private readonly OrtMemoryInfo? _sharedMemoryInfo;
 
     private readonly string _encoderInput;
-    private readonly string _inputIds;
-    private readonly string _attentionMask;
-    private readonly string _positionIds;
-    private readonly string[] _selfInputs;
-    private readonly string[] _crossInputs;
-    private readonly string _logitsOutput;
-    private readonly Dictionary<string, string> _selfOutToIn;
+    private readonly NodeMetadata _encoderInputMeta;
+    private readonly string[] _encoderOutputNames;
+    private readonly bool _encoderWritesCrossDirectly;
     private readonly int _maxPositions;
+
+    private readonly string[] _decoderInputNames;
+    private readonly string[] _decoderOutputNames;
+    private readonly List<OrtValue>[] _decoderInputs = new List<OrtValue>[2];
+    private readonly List<OrtValue>[] _decoderOutputs = new List<OrtValue>[2];
+    private readonly OrtValue[] _selfA;
+    private readonly OrtValue[] _selfB;
+    private readonly OrtValue[] _cross;
+    private readonly OrtValue _logits;
+    private readonly OrtValue _ids;
+    private readonly OrtValue _mask;
+    private readonly OrtValue _position;
+    private readonly int[] _idsI32 = new int[1];
+    private readonly long[] _idsI64 = new long[1];
+    private readonly int[] _posI32 = new int[1];
+    private readonly long[] _posI64 = new long[1];
+    private readonly float[] _maskF32;
+    private readonly Float16[] _maskF16;
+    private readonly bool _logitsIsF16;
+    private readonly List<OrtValue> _owned = new();
 
     public string ModelDirectory { get; }
 
-    private QnnWhisperTranscriber(string modelDirectory, InferenceSession encoder, InferenceSession decoder, NpuSettings settings)
+    public bool UsesSharedMemory => _sharedAllocator is not null;
+
+    private QnnWhisperTranscriber(string modelDirectory, InferenceSession encoder, InferenceSession decoder, NpuSettings settings, bool trySharedMemory)
     {
         ModelDirectory = modelDirectory;
         _encoder = encoder;
         _decoder = decoder;
         _settings = settings;
 
-        _encoderInput = encoder.InputMetadata.Keys.First();
+        if (trySharedMemory)
+        {
+            try
+            {
+                _sharedMemoryInfo = new OrtMemoryInfo("QnnHtpShared", OrtAllocatorType.DeviceAllocator, 0, OrtMemType.Default);
+                _sharedAllocator = new OrtAllocator(decoder, _sharedMemoryInfo);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"QNN HTP shared memory allocator unavailable, using CPU buffers: {ex.Message}");
+                _sharedAllocator?.Dispose();
+                _sharedAllocator = null;
+                _sharedMemoryInfo?.Dispose();
+                _sharedMemoryInfo = null;
+            }
+        }
 
+        // ---- encoder ----
+        _encoderInput = encoder.InputMetadata.Keys.First();
+        _encoderInputMeta = encoder.InputMetadata[_encoderInput];
+
+        // ---- decoder I/O names ----
         var inputs = decoder.InputMetadata.Keys.ToList();
-        _inputIds = inputs.FirstOrDefault(n => n.Contains("input_ids", StringComparison.OrdinalIgnoreCase)) ?? inputs[0];
-        _attentionMask = inputs.FirstOrDefault(n => n.Contains("attention_mask", StringComparison.OrdinalIgnoreCase)) ?? inputs[1];
-        _positionIds = inputs.FirstOrDefault(n => n.Contains("position", StringComparison.OrdinalIgnoreCase)) ?? inputs[^1];
-        _selfInputs = inputs.Where(n => n.Contains("cache_self", StringComparison.OrdinalIgnoreCase)).ToArray();
-        _crossInputs = inputs.Where(n => n.Contains("cache_cross", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var inputIds = inputs.FirstOrDefault(n => n.Contains("input_ids", StringComparison.OrdinalIgnoreCase)) ?? inputs[0];
+        var attentionMask = inputs.FirstOrDefault(n => n.Contains("attention_mask", StringComparison.OrdinalIgnoreCase)) ?? inputs[1];
+        var positionIds = inputs.FirstOrDefault(n => n.Contains("position", StringComparison.OrdinalIgnoreCase)) ?? inputs[^1];
+        var selfInputs = inputs.Where(n => n.Contains("cache_self", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var crossInputs = inputs.Where(n => n.Contains("cache_cross", StringComparison.OrdinalIgnoreCase)).ToArray();
 
         var outputs = decoder.OutputMetadata.Keys.ToList();
-        _logitsOutput = outputs.FirstOrDefault(n => n.Contains("logits", StringComparison.OrdinalIgnoreCase)) ?? outputs[0];
+        var logitsName = outputs.FirstOrDefault(n => n.Contains("logits", StringComparison.OrdinalIgnoreCase)) ?? outputs[0];
         var selfOutputs = outputs.Where(n => n.Contains("cache_self", StringComparison.OrdinalIgnoreCase)).ToArray();
 
-        _selfOutToIn = new Dictionary<string, string>();
-        for (var i = 0; i < selfOutputs.Length; i++)
+        if (selfInputs.Length == 0 || crossInputs.Length == 0 || selfOutputs.Length != selfInputs.Length)
         {
-            var guess = selfOutputs[i].Replace("_out", "_in", StringComparison.OrdinalIgnoreCase);
-            _selfOutToIn[selfOutputs[i]] = _selfInputs.Contains(guess)
-                ? guess
-                : i < _selfInputs.Length ? _selfInputs[i] : throw new InvalidOperationException($"No decoder input for {selfOutputs[i]}");
+            throw new TranscriptionException("Decoder-Modell hat nicht das erwartete Qualcomm-Whisper-Format.");
         }
 
-        _maxPositions = Dims(decoder.InputMetadata[_attentionMask]).Last();
-
-        if (_selfInputs.Length == 0 || _crossInputs.Length == 0 || selfOutputs.Length != _selfInputs.Length)
+        // self output -> matching self input (by name, else by order)
+        var selfOutputForInput = new string[selfInputs.Length];
+        for (var j = 0; j < selfInputs.Length; j++)
         {
-            throw new InvalidOperationException("Decoder-Modell hat nicht das erwartete Qualcomm-Whisper-Format.");
+            var guess = selfInputs[j].Replace("_in", "_out", StringComparison.OrdinalIgnoreCase);
+            selfOutputForInput[j] = selfOutputs.Contains(guess) ? guess : selfOutputs[j];
         }
+
+        // cross input -> encoder output (by name, else by order)
+        var encoderOutputs = encoder.OutputMetadata.Keys.ToList();
+        _encoderOutputNames = new string[crossInputs.Length];
+        for (var i = 0; i < crossInputs.Length; i++)
+        {
+            _encoderOutputNames[i] = encoderOutputs.Contains(crossInputs[i])
+                ? crossInputs[i]
+                : i < encoderOutputs.Count ? encoderOutputs[i] : throw new TranscriptionException($"Encoder liefert keinen Ausgang für {crossInputs[i]}.");
+        }
+
+        _encoderWritesCrossDirectly = crossInputs
+            .Select((name, i) => SameLayout(decoder.InputMetadata[name], encoder.OutputMetadata[_encoderOutputNames[i]]))
+            .All(x => x);
+
+        var maskShape = Shape(decoder.InputMetadata[attentionMask]);
+        _maxPositions = maskShape[^1] > 1 ? (int)maskShape[^1] : 200;
+
+        // ---- allocate reusable buffers ----
+        _cross = crossInputs.Select(n => Allocate(decoder.InputMetadata[n])).ToArray();
+        _selfA = selfInputs.Select(n => Allocate(decoder.InputMetadata[n])).ToArray();
+        _selfB = selfInputs.Select(n => Allocate(decoder.InputMetadata[n])).ToArray();
+        _logits = Allocate(decoder.OutputMetadata[logitsName], shared: false);
+        _logitsIsF16 = decoder.OutputMetadata[logitsName].ElementDataType == TensorElementType.Float16;
+
+        var idsMeta = decoder.InputMetadata[inputIds];
+        var idsIs64 = idsMeta.ElementDataType == TensorElementType.Int64;
+        _ids = Own(idsIs64
+            ? OrtValue.CreateTensorValueFromMemory(_idsI64, Shape(idsMeta))
+            : OrtValue.CreateTensorValueFromMemory(_idsI32, Shape(idsMeta)));
+
+        var posMeta = decoder.InputMetadata[positionIds];
+        var posIs64 = posMeta.ElementDataType == TensorElementType.Int64;
+        _position = Own(posIs64
+            ? OrtValue.CreateTensorValueFromMemory(_posI64, Shape(posMeta))
+            : OrtValue.CreateTensorValueFromMemory(_posI32, Shape(posMeta)));
+
+        var maskMeta = decoder.InputMetadata[attentionMask];
+        var maskIsF16 = maskMeta.ElementDataType == TensorElementType.Float16;
+        _maskF32 = new float[_maxPositions];
+        _maskF16 = new Float16[_maxPositions];
+        _mask = Own(maskIsF16
+            ? OrtValue.CreateTensorValueFromMemory(_maskF16, Shape(maskMeta))
+            : OrtValue.CreateTensorValueFromMemory(_maskF32, Shape(maskMeta)));
+
+        _decoderInputNames = new[] { inputIds, attentionMask, positionIds }.Concat(selfInputs).Concat(crossInputs).ToArray();
+        _decoderOutputNames = new[] { logitsName }.Concat(selfOutputForInput).ToArray();
+
+        // Parity 0 reads A and writes B, parity 1 the other way round.
+        _decoderInputs[0] = new List<OrtValue> { _ids, _mask, _position };
+        _decoderInputs[0].AddRange(_selfA);
+        _decoderInputs[0].AddRange(_cross);
+        _decoderOutputs[0] = new List<OrtValue> { _logits };
+        _decoderOutputs[0].AddRange(_selfB);
+
+        _decoderInputs[1] = new List<OrtValue> { _ids, _mask, _position };
+        _decoderInputs[1].AddRange(_selfB);
+        _decoderInputs[1].AddRange(_cross);
+        _decoderOutputs[1] = new List<OrtValue> { _logits };
+        _decoderOutputs[1].AddRange(_selfA);
     }
 
     public string Id => EngineIds.Npu;
@@ -96,23 +200,57 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
             throw new TranscriptionException($"QnnHtp.dll fehlt neben TalkDrop.exe ({AppContext.BaseDirectory}).");
         }
 
+        if (settings.SharedMemory)
+        {
+            try
+            {
+                return LoadCore(modelDirectory, files, backend, settings, sharedMemory: true);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"NPU load with shared memory failed, retrying with CPU buffers: {ex.Message}");
+            }
+        }
+
+        return LoadCore(modelDirectory, files, backend, settings, sharedMemory: false);
+    }
+
+    private static QnnWhisperTranscriber LoadCore(string modelDirectory, NpuModelStore.ModelFiles files, string backend, NpuSettings settings, bool sharedMemory)
+    {
         var sw = Stopwatch.StartNew();
-        var encoder = new InferenceSession(files.Encoder, CreateOptions(backend, settings));
-        InferenceSession decoder;
+        InferenceSession? encoder = null;
+        InferenceSession? decoder = null;
+        QnnWhisperTranscriber? transcriber = null;
         try
         {
-            decoder = new InferenceSession(files.Decoder, CreateOptions(backend, settings));
+            encoder = new InferenceSession(files.Encoder, CreateOptions(backend, settings, sharedMemory));
+            decoder = new InferenceSession(files.Decoder, CreateOptions(backend, settings, sharedMemory));
+            var loadMs = sw.ElapsedMilliseconds;
+
+            transcriber = new QnnWhisperTranscriber(modelDirectory, encoder, decoder, settings, sharedMemory);
+            LogMetadata("encoder", encoder);
+            LogMetadata("decoder", decoder);
+
+            sw.Restart();
+            transcriber.WarmUp();
+            Log.Info($"NPU model ready: load {loadMs} ms, warm-up {sw.ElapsedMilliseconds} ms, shared memory {transcriber.UsesSharedMemory}, " +
+                     $"encoder->cross direct {transcriber._encoderWritesCrossDirectly}. {files.Encoder} | {files.Decoder}");
+            return transcriber;
         }
         catch
         {
-            encoder.Dispose();
+            if (transcriber is not null)
+            {
+                transcriber.Dispose();
+            }
+            else
+            {
+                encoder?.Dispose();
+                decoder?.Dispose();
+            }
+
             throw;
         }
-
-        Log.Info($"NPU model loaded in {sw.ElapsedMilliseconds} ms: {files.Encoder} | {files.Decoder}");
-        LogMetadata("encoder", encoder);
-        LogMetadata("decoder", decoder);
-        return new QnnWhisperTranscriber(modelDirectory, encoder, decoder, settings);
     }
 
     public Task<TranscriptionResult> TranscribeAsync(TranscriptionRequest request, CancellationToken cancellationToken) =>
@@ -122,9 +260,10 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
     {
         var sw = Stopwatch.StartNew();
         var audio = WavReader.ReadPcm16MonoAsFloat(request.WavPcm16kMono.Span);
-        var prompt = BuildPrompt(request);
+        var prompt = BuildPrompt(request.Language, request.Vocabulary);
 
         var texts = new List<string>();
+        var tokenCount = 0;
         lock (_runLock)
         {
             for (var offset = 0; offset < audio.Length; offset += LogMelSpectrogram.NSamples)
@@ -136,7 +275,8 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
                     break;
                 }
 
-                var tokens = TranscribeChunk(audio.AsSpan(offset, length), prompt, ct);
+                var tokens = TranscribeChunk(audio.AsSpan(offset, length), prompt, int.MaxValue, ct);
+                tokenCount += tokens.Count;
                 var text = _tokenizer.Decode(tokens).Trim();
                 if (text.Length > 0)
                 {
@@ -145,112 +285,107 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
             }
         }
 
+        Log.Info($"NPU: {audio.Length / 16000.0:F1}s audio, {tokenCount} tokens in {sw.ElapsedMilliseconds} ms");
         return new TranscriptionResult(string.Join(" ", texts), sw.Elapsed, Id);
     }
 
-    private List<int> BuildPrompt(TranscriptionRequest request)
+    private void WarmUp()
+    {
+        lock (_runLock)
+        {
+            var silence = new float[LogMelSpectrogram.SampleRate];
+            TranscribeChunk(silence, BuildPrompt("de", []), maxSteps: 2, CancellationToken.None);
+        }
+    }
+
+    private List<int> BuildPrompt(string language, IReadOnlyList<string> vocabulary)
     {
         var prompt = new List<int>();
-        if (_settings.UseVocabularyPrompt && request.Vocabulary.Count > 0)
+        if (_settings.UseVocabularyPrompt && vocabulary.Count > 0)
         {
-            var words = _tokenizer.Encode(" " + string.Join(", ", request.Vocabulary) + ".");
+            var words = _tokenizer.Encode(" " + string.Join(", ", vocabulary) + ".");
             prompt.Add(WhisperTokenizer.StartOfPrev);
             prompt.AddRange(words.Count > MaxPromptTokens ? words.GetRange(words.Count - MaxPromptTokens, MaxPromptTokens) : words);
         }
 
         prompt.Add(WhisperTokenizer.StartOfTranscript);
-        prompt.Add(WhisperTokenizer.LanguageToken(request.Language));
+        prompt.Add(WhisperTokenizer.LanguageToken(language));
         prompt.Add(WhisperTokenizer.Transcribe);
         prompt.Add(WhisperTokenizer.NoTimestamps);
         return prompt;
     }
 
-    private List<int> TranscribeChunk(ReadOnlySpan<float> audio, List<int> prompt, CancellationToken ct)
+    private List<int> TranscribeChunk(ReadOnlySpan<float> audio, List<int> prompt, int maxSteps, CancellationToken ct)
     {
-        var features = LogMelSpectrogram.Compute(audio);
-        var encMeta = _encoder.InputMetadata[_encoderInput];
+        RunEncoder(LogMelSpectrogram.Compute(audio));
 
-        using var encOut = _encoder.Run(new List<NamedOnnxValue> { Tensor(_encoderInput, encMeta, features) });
-        var crossValues = MapCross(encOut.ToList());
+        foreach (var value in _selfA)
+        {
+            value.GetTensorMutableRawData().Clear();
+        }
 
-        var maskMeta = _decoder.InputMetadata[_attentionMask];
-        var mask = new float[_maxPositions];
-        Array.Fill(mask, MaskNeg);
-
-        var selfValues = _selfInputs
-            .Select(name => Zeros(name, _decoder.InputMetadata[name]))
-            .ToDictionary(v => v.Name);
+        Array.Fill(_maskF32, MaskNeg);
+        Array.Fill(_maskF16, (Float16)MaskNeg);
 
         var sequence = new List<int>(prompt);
         var generated = new List<int>();
-        IDisposableReadOnlyCollection<DisposableNamedOnnxValue>? previous = null;
+        var parity = 0;
+        var steps = 0;
 
-        try
+        for (var n = 0; n < _maxPositions - 1 && n < sequence.Count && steps < maxSteps; n++, steps++)
         {
-            for (var n = 0; n < _maxPositions - 1 && n < sequence.Count; n++)
+            ct.ThrowIfCancellationRequested();
+
+            var token = sequence[n];
+            _idsI32[0] = token;
+            _idsI64[0] = token;
+            _posI32[0] = n;
+            _posI64[0] = n;
+            _maskF32[_maxPositions - n - 1] = 0f;
+            _maskF16[_maxPositions - n - 1] = (Float16)0f;
+
+            _decoder.Run(_runOptions, _decoderInputNames, _decoderInputs[parity], _decoderOutputNames, _decoderOutputs[parity]);
+            parity ^= 1;
+
+            if (n < prompt.Count - 1)
             {
-                ct.ThrowIfCancellationRequested();
-                mask[_maxPositions - n - 1] = 0f;
-
-                var inputs = new List<NamedOnnxValue>(selfValues.Count + crossValues.Count + 3)
-                {
-                    IntTensor(_inputIds, _decoder.InputMetadata[_inputIds], sequence[n]),
-                    Tensor(_attentionMask, maskMeta, mask),
-                    IntTensor(_positionIds, _decoder.InputMetadata[_positionIds], n),
-                };
-                inputs.AddRange(selfValues.Values);
-                inputs.AddRange(crossValues);
-
-                var outputs = _decoder.Run(inputs);
-                previous?.Dispose();
-                previous = outputs;
-
-                selfValues.Clear();
-                foreach (var output in outputs)
-                {
-                    if (_selfOutToIn.TryGetValue(output.Name, out var inputName))
-                    {
-                        selfValues[inputName] = Rename(inputName, output, _decoder.InputMetadata[inputName]);
-                    }
-                }
-
-                if (n < prompt.Count - 1)
-                {
-                    continue; // still feeding forced prompt tokens
-                }
-
-                var next = ArgMax(outputs.First(o => o.Name == _logitsOutput));
-                if (next == WhisperTokenizer.EndOfText || IsLooping(generated, next))
-                {
-                    break;
-                }
-
-                generated.Add(next);
-                sequence.Add(next);
+                continue; // still feeding forced prompt tokens
             }
-        }
-        finally
-        {
-            previous?.Dispose();
+
+            var next = ArgMax();
+            if (next == WhisperTokenizer.EndOfText || IsLooping(generated, next))
+            {
+                break;
+            }
+
+            generated.Add(next);
+            sequence.Add(next);
         }
 
         return generated;
     }
 
-    private List<NamedOnnxValue> MapCross(List<DisposableNamedOnnxValue> encoderOutputs)
+    private void RunEncoder(float[] features)
     {
-        var byName = encoderOutputs.ToDictionary(o => o.Name);
-        var result = new List<NamedOnnxValue>(_crossInputs.Length);
-        for (var i = 0; i < _crossInputs.Length; i++)
+        using var input = _encoderInputMeta.ElementDataType == TensorElementType.Float16
+            ? OrtValue.CreateTensorValueFromMemory(ToHalf(features), Shape(_encoderInputMeta))
+            : OrtValue.CreateTensorValueFromMemory(features, Shape(_encoderInputMeta));
+
+        var inputNames = new[] { _encoderInput };
+        var inputValues = new[] { input };
+
+        if (_encoderWritesCrossDirectly)
         {
-            var name = _crossInputs[i];
-            var source = byName.TryGetValue(name, out var match)
-                ? match
-                : i < encoderOutputs.Count ? encoderOutputs[i] : throw new InvalidOperationException($"No encoder output for {name}");
-            result.Add(Rename(name, source, _decoder.InputMetadata[name]));
+            _encoder.Run(_runOptions, inputNames, inputValues, _encoderOutputNames, _cross);
+            return;
         }
 
-        return result;
+        // Encoder output types differ from the decoder inputs: convert once per audio chunk.
+        using var outputs = _encoder.Run(_runOptions, inputNames, inputValues, _encoderOutputNames);
+        for (var i = 0; i < _cross.Length; i++)
+        {
+            CopyConvert(outputs.ElementAt(i), _cross[i]);
+        }
     }
 
     private static bool IsLooping(List<int> generated, int next)
@@ -273,14 +408,14 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
     }
 
     /// <summary>Greedy pick over text tokens and end-of-text; other special tokens are suppressed.</summary>
-    private static int ArgMax(DisposableNamedOnnxValue logits)
+    private int ArgMax()
     {
         var best = WhisperTokenizer.EndOfText;
         var bestValue = float.MinValue;
 
-        if (logits.ElementType == TensorElementType.Float16)
+        if (_logitsIsF16)
         {
-            var span = logits.AsTensor<Float16>().ToArray();
+            var span = _logits.GetTensorDataAsSpan<Float16>();
             var limit = Math.Min(span.Length, WhisperTokenizer.EndOfText + 1);
             for (var i = 0; i < limit; i++)
             {
@@ -294,120 +429,109 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         }
         else
         {
-            var tensor = logits.AsTensor<float>();
-            var limit = (int)Math.Min(tensor.Length, WhisperTokenizer.EndOfText + 1);
-            var i = 0;
-            foreach (var v in tensor)
+            var span = _logits.GetTensorDataAsSpan<float>();
+            var limit = Math.Min(span.Length, WhisperTokenizer.EndOfText + 1);
+            for (var i = 0; i < limit; i++)
             {
-                if (i >= limit)
+                if (span[i] > bestValue)
                 {
-                    break;
-                }
-
-                if (v > bestValue)
-                {
-                    bestValue = v;
+                    bestValue = span[i];
                     best = i;
                 }
-
-                i++;
             }
         }
 
         return best;
     }
 
-    // ---- tensor helpers ----
+    // ---- helpers ----
 
-    private static SessionOptions CreateOptions(string backendPath, NpuSettings settings)
+    private static SessionOptions CreateOptions(string backendPath, NpuSettings settings, bool sharedMemory)
     {
         var options = new SessionOptions
         {
             LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_WARNING,
         };
-        options.AppendExecutionProvider("QNN", new Dictionary<string, string>
+
+        var qnn = new Dictionary<string, string>
         {
             ["backend_path"] = backendPath,
             ["htp_performance_mode"] = string.IsNullOrWhiteSpace(settings.PerformanceMode) ? "burst" : settings.PerformanceMode,
-        });
+        };
+        if (sharedMemory)
+        {
+            qnn["enable_htp_shared_memory_allocator"] = "1";
+        }
+
+        options.AppendExecutionProvider("QNN", qnn);
         options.AddSessionConfigEntry("session.disable_cpu_ep_fallback", "1");
         return options;
     }
 
-    private static int[] Dims(NodeMetadata meta) => meta.Dimensions.Select(d => d <= 0 ? 1 : d).ToArray();
-
-    private static NamedOnnxValue Tensor(string name, NodeMetadata meta, float[] data)
+    private OrtValue Allocate(NodeMetadata meta, bool shared = true)
     {
-        var dims = Dims(meta);
-        if (meta.ElementDataType == TensorElementType.Float16)
-        {
-            var half = new Float16[data.Length];
-            for (var i = 0; i < data.Length; i++)
-            {
-                half[i] = (Float16)data[i];
-            }
+        var allocator = shared && _sharedAllocator is not null ? _sharedAllocator : OrtAllocator.DefaultInstance;
+        return Own(OrtValue.CreateAllocatedTensorValue(allocator, meta.ElementDataType, Shape(meta)));
+    }
 
-            return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<Float16>(half, dims));
+    private OrtValue Own(OrtValue value)
+    {
+        _owned.Add(value);
+        return value;
+    }
+
+    private static long[] Shape(NodeMetadata meta) => meta.Dimensions.Select(d => d <= 0 ? 1L : d).ToArray();
+
+    private static bool SameLayout(NodeMetadata a, NodeMetadata b) =>
+        a.ElementDataType == b.ElementDataType && Shape(a).SequenceEqual(Shape(b));
+
+    private static Float16[] ToHalf(float[] data)
+    {
+        var half = new Float16[data.Length];
+        for (var i = 0; i < data.Length; i++)
+        {
+            half[i] = (Float16)data[i];
         }
 
-        return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<float>(data, dims));
+        return half;
     }
 
-    private static NamedOnnxValue Zeros(string name, NodeMetadata meta)
+    private static void CopyConvert(OrtValue source, OrtValue target)
     {
-        var dims = Dims(meta);
-        return meta.ElementDataType == TensorElementType.Float16
-            ? NamedOnnxValue.CreateFromTensor(name, new DenseTensor<Float16>(dims))
-            : NamedOnnxValue.CreateFromTensor(name, new DenseTensor<float>(dims));
-    }
+        var sourceType = source.GetTensorTypeAndShape().ElementDataType;
+        var targetType = target.GetTensorTypeAndShape().ElementDataType;
 
-    private static NamedOnnxValue IntTensor(string name, NodeMetadata meta, int value)
-    {
-        var dims = Dims(meta);
-        return meta.ElementDataType == TensorElementType.Int64
-            ? NamedOnnxValue.CreateFromTensor(name, new DenseTensor<long>(new[] { (long)value }, dims))
-            : NamedOnnxValue.CreateFromTensor(name, new DenseTensor<int>(new[] { value }, dims));
-    }
-
-    /// <summary>Re-labels an output tensor as a decoder input, converting float32/float16 if the types differ.</summary>
-    private static NamedOnnxValue Rename(string name, DisposableNamedOnnxValue source, NodeMetadata target)
-    {
-        var want = target.ElementDataType;
-        var have = source.ElementType;
-
-        if (have == want)
+        if (sourceType == targetType)
         {
-            return have == TensorElementType.Float16
-                ? NamedOnnxValue.CreateFromTensor(name, source.AsTensor<Float16>())
-                : NamedOnnxValue.CreateFromTensor(name, source.AsTensor<float>());
+            source.GetTensorMutableRawData().CopyTo(target.GetTensorMutableRawData());
+            return;
         }
 
-        var dims = Dims(target);
-        if (have == TensorElementType.Float16 && want == TensorElementType.Float)
+        if (sourceType == TensorElementType.Float16 && targetType == TensorElementType.Float)
         {
-            var src = source.AsTensor<Float16>().ToArray();
-            var dst = new float[src.Length];
-            for (var i = 0; i < src.Length; i++)
+            var src = source.GetTensorDataAsSpan<Float16>();
+            var dst = target.GetTensorMutableDataAsSpan<float>();
+            for (var i = 0; i < Math.Min(src.Length, dst.Length); i++)
             {
                 dst[i] = (float)src[i];
             }
 
-            return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<float>(dst, dims));
+            return;
         }
 
-        if (have == TensorElementType.Float && want == TensorElementType.Float16)
+        if (sourceType == TensorElementType.Float && targetType == TensorElementType.Float16)
         {
-            var src = source.AsTensor<float>().ToArray();
-            var dst = new Float16[src.Length];
-            for (var i = 0; i < src.Length; i++)
+            var src = source.GetTensorDataAsSpan<float>();
+            var dst = target.GetTensorMutableDataAsSpan<Float16>();
+            for (var i = 0; i < Math.Min(src.Length, dst.Length); i++)
             {
                 dst[i] = (Float16)src[i];
             }
 
-            return NamedOnnxValue.CreateFromTensor(name, new DenseTensor<Float16>(dst, dims));
+            return;
         }
 
-        throw new InvalidOperationException($"Unsupported tensor type conversion {have} -> {want} for {name}");
+        throw new TranscriptionException($"Nicht unterstützte Tensor-Konvertierung {sourceType} → {targetType}.");
     }
 
     private static void LogMetadata(string label, InferenceSession session)
@@ -425,6 +549,15 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
 
     public void Dispose()
     {
+        foreach (var value in _owned)
+        {
+            value.Dispose();
+        }
+
+        _owned.Clear();
+        _sharedAllocator?.Dispose();
+        _sharedMemoryInfo?.Dispose();
+        _runOptions.Dispose();
         _encoder.Dispose();
         _decoder.Dispose();
     }

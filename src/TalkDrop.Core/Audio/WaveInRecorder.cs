@@ -22,9 +22,25 @@ public sealed class WaveInRecorder : IDisposable
     private IntPtr _handle;
     private Thread? _pollThread;
     private volatile bool _running;
+    private readonly object _pcmLock = new();
     private MemoryStream _pcm = new();
+    private volatile float _level;
 
     public bool IsRecording => _running;
+
+    /// <summary>RMS level (0..1) of the most recent audio block, for level meters.</summary>
+    public float Level => _running ? _level : 0f;
+
+    /// <summary>Audio recorded since the start or the last drain (16 kHz mono PCM16). Used by the open mode.</summary>
+    public byte[] DrainPcm()
+    {
+        lock (_pcmLock)
+        {
+            var data = _pcm.ToArray();
+            _pcm.SetLength(0);
+            return data;
+        }
+    }
 
     public void Start()
     {
@@ -48,7 +64,12 @@ public sealed class WaveInRecorder : IDisposable
 
             Check(waveInOpen(out _handle, WaveMapper, ref format, IntPtr.Zero, IntPtr.Zero, CallbackNull), "waveInOpen");
 
-            _pcm = new MemoryStream();
+            lock (_pcmLock)
+            {
+                _pcm = new MemoryStream();
+            }
+
+            _level = 0f;
             var bufferBytes = SampleRate * Channels * 2 * BufferMilliseconds / 1000;
             for (var i = 0; i < BufferCount; i++)
             {
@@ -85,8 +106,13 @@ public sealed class WaveInRecorder : IDisposable
             Drain(requeue: false);
             Release();
 
-            var pcm = _pcm.ToArray();
-            _pcm = new MemoryStream();
+            byte[] pcm;
+            lock (_pcmLock)
+            {
+                pcm = _pcm.ToArray();
+                _pcm = new MemoryStream();
+            }
+
             var duration = TimeSpan.FromSeconds(pcm.Length / (double)(SampleRate * Channels * 2));
             return new Recording(WavWriter.FromPcm16(pcm, SampleRate, Channels), duration);
         }
@@ -121,7 +147,12 @@ public sealed class WaveInRecorder : IDisposable
             {
                 var chunk = new byte[header.dwBytesRecorded];
                 Marshal.Copy(header.lpData, chunk, 0, chunk.Length);
-                _pcm.Write(chunk, 0, chunk.Length);
+                lock (_pcmLock)
+                {
+                    _pcm.Write(chunk, 0, chunk.Length);
+                }
+
+                _level = SpeechDetector.Rms(SpeechDetector.ToShorts(chunk));
             }
 
             header.dwFlags &= ~WhdrDone;

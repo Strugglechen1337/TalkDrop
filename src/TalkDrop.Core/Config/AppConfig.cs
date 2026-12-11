@@ -4,11 +4,21 @@ namespace TalkDrop.Core.Config;
 
 public sealed class AppConfig
 {
-    /// <summary>Modifiers + key, e.g. "Ctrl+Alt+Space", "Ctrl+Shift+D", "F9".</summary>
+    /// <summary>Dictation hotkey: modifiers + key, e.g. "Ctrl+Alt+Space", "Ctrl+Shift+D", "F9".</summary>
     public string Hotkey { get; set; } = "Ctrl+Alt+Space";
 
     /// <summary>"push-to-talk" (hold) or "toggle" (press to start, press to stop).</summary>
     public string Mode { get; set; } = RecordingModes.PushToTalk;
+
+    /// <summary>Further global hotkeys. Empty string disables an action.</summary>
+    public HotkeySettings Hotkeys { get; set; } = new();
+
+    public OpenModeSettings OpenMode { get; set; } = new();
+
+    public UiSettings Ui { get; set; } = new();
+
+    /// <summary>RMS threshold (0..1) below which audio counts as silence; recordings without speech are skipped.</summary>
+    public float SilenceThreshold { get; set; } = 0.005f;
 
     /// <summary>ISO 639-1 language code.</summary>
     public string Language { get; set; } = "de";
@@ -58,6 +68,50 @@ public sealed class LocalSettings
     public int Threads { get; set; } = 8;
 }
 
+public sealed class HotkeySettings
+{
+    /// <summary>Hands-free mode: press once, TalkDrop listens and inserts text after each pause.</summary>
+    public string OpenMode { get; set; } = "Ctrl+Alt+L";
+
+    /// <summary>Only active while recording/listening; discards the current recording.</summary>
+    public string Cancel { get; set; } = "Escape";
+
+    public string PasteLast { get; set; } = "Ctrl+Alt+V";
+
+    public string CycleEngine { get; set; } = "Ctrl+Alt+E";
+
+    public string ShowWindow { get; set; } = "Ctrl+Alt+T";
+}
+
+public sealed class OpenModeSettings
+{
+    /// <summary>Pause length that ends an utterance.</summary>
+    public int SilenceMs { get; set; } = 900;
+
+    public int MinSpeechMs { get; set; } = 400;
+
+    /// <summary>Utterances are cut at this length (Whisper window is 30 s).</summary>
+    public int MaxSegmentSeconds { get; set; } = 25;
+
+    /// <summary>Insert a space between consecutive utterances.</summary>
+    public bool AddSpace { get; set; } = true;
+
+    /// <summary>Automatically stop listening after this many minutes without speech (0 = never).</summary>
+    public int AutoStopMinutes { get; set; } = 10;
+}
+
+public sealed class UiSettings
+{
+    /// <summary>Small floating status pill while recording/transcribing.</summary>
+    public bool Overlay { get; set; } = true;
+
+    /// <summary>Short sounds on start/stop.</summary>
+    public bool Sounds { get; set; }
+
+    /// <summary>Number of transcripts kept in memory (never written to disk).</summary>
+    public int HistorySize { get; set; } = 20;
+}
+
 public sealed class NpuSettings
 {
     /// <summary>Relative to the TalkDrop base dir, or absolute.</summary>
@@ -81,6 +135,9 @@ public sealed class NpuSettings
 
     /// <summary>Load the model at startup so the first dictation is fast.</summary>
     public bool Preload { get; set; } = true;
+
+    /// <summary>Zero-copy CPU/NPU buffers (QNN HTP shared memory); falls back automatically if unavailable.</summary>
+    public bool SharedMemory { get; set; } = true;
 }
 
 public sealed class PostProcessSettings
