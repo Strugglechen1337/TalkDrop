@@ -32,13 +32,25 @@ Jede Phase endet mit einem Test auf dem echten Firmen-Laptop (Gate).
 - [x] `GeminiTranscriber`
 - [x] Engine-Auswahl im Tray-Menü
 - [ ] Praxistest auf dem X2 Elite (Latenz, Qualität Deutsch)
-- [ ] Optional: Silero-VAD, Stille am Anfang/Ende abschneiden
+- [x] Stille am Anfang/Ende abschneiden (Energie-VAD)
+- [ ] Optional: Silero-VAD für laute Umgebungen
 
 **Gate:** `whisper_small` auf der NPU liefert < 3 s Latenz für 15 s Sprache.
+
+## Phase 2.5 – Bedienung & Performance
+
+- [x] Hauptfenster mit Navigation (Übersicht, Hotkeys, Engines, NPU, Offener Modus, Allgemein, Verlauf, Info)
+- [x] Hotkeys per Tastendruck aufnehmen, Konflikterkennung, globale Aktionen (Diktat, Offener Modus, Abbrechen, Letzten Text, Engine wechseln, Fenster)
+- [x] Offener Modus (Freisprechen mit Pausenerkennung, Auto-Stopp)
+- [x] Status-Overlay mit Pegelanzeige, Verlauf im Arbeitsspeicher
+- [x] Stille erkennen und überspringen, Whisper-Halluzinationen filtern
+- [x] API-Key-Test für OpenAI/Gemini
+- [x] NPU: wiederverwendete OrtValue-Puffer, Zero-Copy (HTP Shared Memory), Warm-up, Mel parallel + SIMD
+- [x] Unit-Tests im CI, automatische Screenshots
+- [ ] Praxistest offener Modus (Schwellwerte im Büro / Homeoffice)
 
 ## Phase 3 – NPU und Komfort
 
 - [ ] Whisper Large-V3-Turbo auf der NPU (128 Mel-Bänder, neue Token-IDs)
 - [ ] `TalkDrop.PostProcess`: LLM-Cleanup (Stil „ticket“, „mail“)
-- [ ] Verlauf der letzten 20 Diktate
 - [ ] Datei-Transkription

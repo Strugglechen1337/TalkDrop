@@ -1,6 +1,13 @@
 {
   "hotkey": "Ctrl+Alt+Space",
   "mode": "push-to-talk",
+  "hotkeys": {
+    "openMode": "Ctrl+Alt+L",
+    "cancel": "Escape",
+    "pasteLast": "Ctrl+Alt+V",
+    "cycleEngine": "Ctrl+Alt+E",
+    "showWindow": "Ctrl+Alt+T"
+  },
   "language": "de",
   "engine": "npu",
   "openai": {
@@ -9,6 +16,13 @@
   },
   "gemini": {
     "model": "gemini-flash-latest"
+  },
+  "npu": {
+    "modelDir": "models/npu",
+    "useVocabularyPrompt": true,
+    "performanceMode": "burst",
+    "preload": true,
+    "sharedMemory": true
   },
   "vocabulary": [
     "Citrix",
@@ -19,16 +33,23 @@
     "VDA",
     "Active Directory"
   ],
+  "openMode": {
+    "silenceMs": 900,
+    "minSpeechMs": 400,
+    "maxSegmentSeconds": 25,
+    "addSpace": true,
+    "autoStopMinutes": 10
+  },
+  "ui": {
+    "overlay": true,
+    "sounds": false,
+    "historySize": 20
+  },
+  "silenceThreshold": 0.005,
   "postProcess": {
     "enabled": false,
     "style": "ticket"
   },
   "keepAudio": false,
-  "maxRecordingSeconds": 600,
-  "npu": {
-    "modelDir": "models/npu",
-    "useVocabularyPrompt": true,
-    "performanceMode": "burst",
-    "preload": true
-  }
+  "maxRecordingSeconds": 600
 }

@@ -213,6 +213,7 @@ internal sealed class NavButton : Button
     public NavButton(string icon, string text)
     {
         Text = $"   {icon}   {text}";
+        UseMnemonic = false;
         TextAlign = ContentAlignment.MiddleLeft;
         FlatStyle = FlatStyle.Flat;
         FlatAppearance.BorderSize = 0;

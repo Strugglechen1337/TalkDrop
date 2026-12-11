@@ -18,7 +18,7 @@ internal sealed class MainWindow : Form
 
     private readonly IAppController _app;
     private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Theme.Background, AutoScroll = true, Padding = new Padding(32, 24, 32, 24) };
-    private readonly Panel _saveBar = new() { Dock = DockStyle.Bottom, Height = 60, BackColor = Color.White, Padding = new Padding(32, 12, 32, 12) };
+    private readonly Panel _saveBar = new() { Dock = DockStyle.Bottom, Height = 72, BackColor = Color.White, Padding = new Padding(32, 14, 32, 10) };
     private readonly Label _saveStatus = Theme.MakeLabel(string.Empty, Theme.Small, Theme.Muted);
     private readonly List<(NavButton Button, string Key)> _nav = new();
     private readonly Dictionary<string, Func<Control>> _pages = new();
@@ -247,8 +247,8 @@ internal sealed class MainWindow : Form
         root.Controls.Add(status);
 
         var keys = new Card("Hotkeys", "Funktionieren global in jeder Anwendung.", CardWidth);
-        AddHotkeyLine(keys, "Diktat", _app.Config.Hotkey, _app.Config.Mode == RecordingModes.Toggle ? "drücken = Start/Stopp" : "halten, sprechen, loslassen");
-        AddHotkeyLine(keys, "Offener Modus", _app.Config.Hotkeys.OpenMode, "einmal drücken, TalkDrop hört dauerhaft zu");
+        AddHotkeyLine(keys, "Diktat", _app.Config.Hotkey, _app.Config.Mode == RecordingModes.Toggle ? "drücken = Start/Stopp" : "halten und sprechen");
+        AddHotkeyLine(keys, "Offener Modus", _app.Config.Hotkeys.OpenMode, "hört dauerhaft zu");
         AddHotkeyLine(keys, "Abbrechen", _app.Config.Hotkeys.Cancel, "verwirft die laufende Aufnahme");
         AddHotkeyLine(keys, "Letzten Text einfügen", _app.Config.Hotkeys.PasteLast, string.Empty);
         AddHotkeyLine(keys, "Engine wechseln", _app.Config.Hotkeys.CycleEngine, "NPU → OpenAI → Gemini");

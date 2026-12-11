@@ -98,6 +98,7 @@ internal static class Theme
         ForeColor = color ?? Text,
         MaximumSize = maxWidth > 0 ? new Size(maxWidth, 0) : Size.Empty,
         Margin = new Padding(0, 4, 0, 4),
+        UseMnemonic = false,
     };
 
     public static TextBox MakeTextBox(int width = 320, bool password = false) => new()

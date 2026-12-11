@@ -1,0 +1,11 @@
+name: Idee / Feature
+description: Vorschlag für eine Verbesserung
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Idee
+      description: Was soll TalkDrop können und warum?
+    validations:
+      required: true

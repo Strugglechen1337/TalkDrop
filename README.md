@@ -1,77 +1,126 @@
-# TalkDrop
+<p align="center">
+  <img src="assets/banner.png" alt="TalkDrop – Sprechen. Loslassen. Fertig." width="100%">
+</p>
 
-Portable Push-to-Talk-Diktier-App für **Windows on ARM** (Snapdragon X2 Elite).
-Hotkey halten, sprechen, loslassen – der Text landet im aktiven Fenster.
+<p align="center">
+  <a href="https://github.com/Strugglechen1337/TalkDrop/actions/workflows/build.yml"><img src="https://github.com/Strugglechen1337/TalkDrop/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <img src="https://img.shields.io/badge/Windows-ARM64%20%7C%20x64-0078D4?logo=windows" alt="Windows ARM64 | x64">
+  <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet" alt=".NET 10">
+  <img src="https://img.shields.io/badge/NPU-Snapdragon%20X%20%2F%20X2-3253DC?logo=qualcomm" alt="Snapdragon NPU">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-MIT-22C55E" alt="MIT"></a>
+</p>
 
-- **Ohne Admin-Rechte:** ein Ordner, keine Installation, nichts außerhalb des Benutzerprofils
-- **Austauschbare Engines:** Whisper lokal auf der Hexagon-NPU (Standard), OpenAI, Gemini
-- **Nativ ARM64:** .NET 10, self-contained, eine EXE
+**TalkDrop** ist eine portable Diktier-App für Windows. Hotkey drücken, sprechen, loslassen – der Text landet dort, wo der Cursor steht: in Outlook, Teams, im Ticketsystem, im Browser.
+Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon-Laptops. Wer keine NPU hat oder lieber die Cloud nutzt, schaltet auf **OpenAI** oder **Google Gemini** um.
 
-> Status: **Phase 2** – lokal auf der Snapdragon-NPU (Whisper) plus Cloud-Fallback (OpenAI, Gemini). Siehe [docs/ROADMAP.md](docs/ROADMAP.md).
+> *English:* Portable push-to-talk dictation for Windows on ARM. Whisper runs locally on the Snapdragon Hexagon NPU (ONNX Runtime + QNN), with OpenAI/Gemini as cloud fallback. No admin rights needed.
 
-## Download
+<p align="center">
+  <img src="docs/screenshots/home.png" alt="TalkDrop Übersicht" width="85%">
+</p>
 
-Jeder Push auf `main` baut automatisch: **Actions → letzter Lauf „build“ → Artifacts → `TalkDrop-win-arm64`**.
-ZIP entpacken, z. B. nach `%LOCALAPPDATA%\TalkDrop\app\`, `TalkDrop.exe` starten.
+## Highlights
 
-## Bedienung
+- 🎙 **Push-to-Talk oder Toggle** – global per Hotkey, in jeder Anwendung
+- 👂 **Offener Modus** – einmal drücken, TalkDrop hört zu und fügt nach jeder Sprechpause den Satz ein
+- ⚡ **Whisper auf der Snapdragon-NPU** – lokal, schnell, kein Audio verlässt das Gerät
+- ☁ **OpenAI & Gemini** als Alternative – eigene API-Keys, verschlüsselt mit Windows-DPAPI
+- ⌨ **Alles per Hotkey** – Diktat, offener Modus, Abbrechen, letzten Text einfügen, Engine wechseln, Fenster öffnen
+- 🧳 **Portable, ohne Admin-Rechte** – ein Ordner, keine Installation, läuft auf verwalteten Firmen-Laptops
+- 🧹 **Kein Phantom-Text** – Stille wird erkannt und übersprungen, typische Whisper-Halluzinationen werden gefiltert
+- 🔒 **Datenschutz** – Audio nur im Arbeitsspeicher, Verlauf nie auf der Platte
 
-1. Tray-Menü → **„NPU-Modell herunterladen“** (einmalig, Whisper Small für Snapdragon X2 Elite)
-   - Kein Internetzugriff auf `qaihub-public-assets.s3.us-west-2.amazonaws.com`? ZIP im Browser laden und nach `%LOCALAPPDATA%\TalkDrop\models\npu\` legen – wird beim Start entpackt.
-2. In ein Textfeld klicken, **Ctrl+Alt+Space halten**, sprechen, loslassen
-3. Text wird eingefügt. Icon: blau = bereit, rot = Aufnahme, orange = transkribiert / lädt
+## Screenshots
 
-Cloud statt NPU: Tray-Menü → Engine → OpenAI/Gemini, API-Key per Doppelklick aufs Tray-Icon eintragen.
+| Hotkeys | Engines & API-Keys |
+|---|---|
+| <img src="docs/screenshots/hotkeys.png" alt="Hotkeys"> | <img src="docs/screenshots/engines.png" alt="Engines"> |
+| **NPU (Snapdragon)** | **Offener Modus** |
+| <img src="docs/screenshots/npu.png" alt="NPU"> | <img src="docs/screenshots/open.png" alt="Offener Modus"> |
 
-### NPU-Engine – technisch
+<p align="center">
+  <img src="docs/screenshots/overlay.png" alt="Status-Overlay" width="300"><br>
+  <sub>Status-Overlay während der Aufnahme – nimmt nie den Fokus weg.</sub>
+</p>
 
-- ONNX Runtime 1.24 mit QNN Execution Provider (QNN SDK 2.42, Hexagon v73/v81), Bibliotheken liegen neben der EXE
-- Modelle: Qualcomm AI Hub `whisper_small` / `whisper_base`, PRECOMPILED_QNN_ONNX, float, Snapdragon X2 Elite (Release v0.48.0, passend zu QAIRT 2.42)
-- Log-Mel-Spektrogramm und Whisper-Tokenizer in C# (gegen transformers/tiktoken verifiziert)
-- Sprache fest per Prompt (`<|de|><|transcribe|><|notimestamps|>`), Vokabelliste als `<|startofprev|>`-Prompt
-- Max. 30 s pro Block, längere Aufnahmen werden gestückelt; Details im Log (`logs\`)
+<sub>Die Screenshots erzeugt der CI-Build automatisch aus der echten Oberfläche (mit Beispieldaten).</sub>
 
-Modus „toggle“: einmal drücken startet, nochmal drücken stoppt.
+## Schnellstart
 
-## Build (lokal)
+1. **Download:** [Actions → letzter „build“-Lauf](https://github.com/Strugglechen1337/TalkDrop/actions/workflows/build.yml) → Artifact `TalkDrop-win-arm64` (Snapdragon) oder `TalkDrop-win-x64`
+2. ZIP komplett entpacken, z. B. nach `%LOCALAPPDATA%\TalkDrop\app\`, und `TalkDrop.exe` starten
+3. Beim ersten Start öffnet sich das Fenster:
+   - **NPU** → „Modell herunterladen“ (einmalig, Whisper Small für Snapdragon X2 Elite)
+   - oder **Engines & API-Keys** → OpenAI- bzw. Gemini-Key eintragen und „Testen“
+4. In ein Textfeld klicken, **Strg + Alt + Leertaste halten**, sprechen, loslassen ✨
 
-Voraussetzung: .NET 10 SDK (auf einem Rechner mit SDK bauen, nur die EXE auf den Firmen-Laptop kopieren).
+> Kein Zugriff auf Qualcomms Download-Server (Firmen-Proxy)? ZIP im Browser laden und nach `%LOCALAPPDATA%\TalkDrop\models\npu\` legen – TalkDrop entpackt es selbst.
+
+## Hotkeys
+
+| Aktion | Standard | Hinweis |
+|---|---|---|
+| Diktat | `Strg + Alt + Leertaste` | halten (Push-to-Talk) oder drücken/drücken (Toggle) |
+| Offener Modus | `Strg + Alt + L` | an/aus – fügt nach jeder Pause ein |
+| Abbrechen | `Esc` | nur während Aufnahme/Transkription aktiv |
+| Letzten Text einfügen | `Strg + Alt + V` | |
+| Engine wechseln | `Strg + Alt + E` | NPU → OpenAI → Gemini |
+| Fenster öffnen | `Strg + Alt + T` | |
+
+Alle Kombinationen lassen sich im Fenster unter **Hotkeys** per Tastendruck neu belegen. Konflikte mit anderen Programmen werden angezeigt.
+
+## Engines
+
+| Engine | Läuft | Daten verlassen das Gerät | Voraussetzung |
+|---|---|---|---|
+| **NPU** (Standard) | lokal, Hexagon-NPU | nein | Snapdragon X / X2, Modell-Download |
+| **OpenAI** | Cloud | ja | API-Key (`gpt-transcribe`, konfigurierbar) |
+| **Gemini** | Cloud | ja | API-Key (`gemini-flash-latest`, konfigurierbar) |
+
+Die **Vokabelliste** (z. B. Citrix, NetScaler, FSLogix) geht an alle Engines, damit Fachbegriffe richtig geschrieben werden.
+
+## So funktioniert's
+
+```mermaid
+flowchart LR
+    H[Hotkey] --> R[Recorder<br/>16 kHz, nur RAM]
+    R --> V{Sprache?<br/>VAD}
+    V -- nein --> X[verwerfen]
+    V -- ja --> E{Engine}
+    E -->|lokal| N[Whisper auf NPU<br/>ONNX Runtime + QNN]
+    E -->|Cloud| C[OpenAI / Gemini]
+    N --> T[Bereinigen]
+    C --> T
+    T --> P[Einfügen<br/>Clipboard + Strg+V]
+```
+
+**NPU-Pipeline:** Log-Mel-Spektrogramm (parallel, SIMD) → Whisper-Encoder auf der NPU schreibt die Cross-Attention-Caches direkt in die Decoder-Puffer → Greedy-Decoding mit wiederverwendeten Puffern (Ping-Pong-KV-Cache, optional Zero-Copy über HTP Shared Memory) → Tokenizer. Modelle: [Qualcomm AI Hub](https://huggingface.co/qualcomm) `whisper_small` / `whisper_base`, vorkompiliert für Snapdragon X2 Elite.
+
+## Entwicklung
 
 ```powershell
-./build.ps1            # Release, win-arm64, self-contained single file
-./build.ps1 -Runtime win-x64   # optional x64-Build zum Testen
+git clone https://github.com/Strugglechen1337/TalkDrop.git
+cd TalkDrop
+dotnet test tests/TalkDrop.Tests      # Unit-Tests
+./build.ps1                           # win-arm64, self-contained
+./build.ps1 -Runtime win-x64          # x64 zum Testen ohne Snapdragon
 ```
 
-Ergebnis: `artifacts/win-arm64/TalkDrop.exe`
+| Ordner | Inhalt |
+|---|---|
+| `src/TalkDrop.App` | WinForms-Tray-App, Hauptfenster, Hotkeys, Overlay |
+| `src/TalkDrop.Core` | Recorder, VAD/Segmentierung, Konfiguration, DPAPI, Logging |
+| `src/TalkDrop.Engines` | OpenAI, Gemini, NPU-Whisper (Mel, Tokenizer, QNN) |
+| `tests/TalkDrop.Tests` | xUnit – Tokenizer und Mel gegen Referenzwerte, VAD, Hotkeys |
+| `docs/` | Konzept, Roadmap, Screenshots |
 
-## Ablage zur Laufzeit
+CI (GitHub Actions) baut ARM64 und x64, führt die Tests aus und rendert die Screenshots.
+Hinweise für Coding-Agents stehen in [AGENTS.md](AGENTS.md).
 
-```
-%LOCALAPPDATA%\TalkDrop\
-  config.json     (Vorrang hat eine config.json neben der EXE = Portable-Modus)
-  models\         whisper.cpp-Modelle (ggml-*.bin)
-  logs\
-```
+## Mitmachen
 
-API-Keys werden per DPAPI (CurrentUser) verschlüsselt gespeichert, nie im Klartext.
+Beiträge sind willkommen – Bugs, Ideen, Pull Requests. Lies kurz [CONTRIBUTING.md](CONTRIBUTING.md) und schau in die [Roadmap](docs/ROADMAP.md).
 
-## Projektstruktur
+## Lizenz & Credits
 
-```
-src/
-  TalkDrop.App/          WinForms-Tray, Hotkey, Settings-UI
-  TalkDrop.Core/         Recorder, VAD, Pipeline, Inserter, Config, Secrets
-  TalkDrop.Engines/      ITranscriber-Implementierungen (OpenAI, Gemini, whisper.cpp, QNN)
-  TalkDrop.PostProcess/  optionales LLM-Cleanup (Ticket, Mail)
-docs/
-  KONZEPT.md
-  ROADMAP.md
-```
-
-## Datenschutz
-
-Cloud-Engines senden Audio an OpenAI bzw. Google. Auf Firmengeräten nur mit Freigabe und Firmen-Account nutzen. Standard ist die lokale Engine.
-
-## Lizenz
-
-MIT
+MIT – siehe [LICENSE](LICENSE). Enthält Assets aus [OpenAI Whisper](https://github.com/openai/whisper) (MIT) und nutzt [ONNX Runtime](https://github.com/microsoft/onnxruntime) mit dem QNN Execution Provider. Details: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

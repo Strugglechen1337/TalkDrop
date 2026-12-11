@@ -1,0 +1,36 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie erwartet
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Was ist passiert?
+      description: Was hast du gemacht, was hast du erwartet, was kam stattdessen?
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Gerät / CPU
+      placeholder: z. B. Surface Laptop, Snapdragon X2 Elite
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Engine
+      options: [NPU, OpenAI, Gemini]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TalkDrop- und Windows-Version
+      placeholder: z. B. 0.2.0, Windows 11 24H2
+  - type: textarea
+    id: log
+    attributes:
+      label: Log-Auszug
+      description: Aus %LOCALAPPDATA%\TalkDrop\logs (enthält keine Transkripte oder Keys)
+      render: text
