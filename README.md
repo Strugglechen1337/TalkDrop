@@ -25,7 +25,7 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 - 👂 **Offener Modus** – einmal drücken, TalkDrop hört zu und fügt nach jeder Sprechpause den Satz ein
 - ⚡ **Whisper auf der Snapdragon-NPU** – lokal, schnell, kein Audio verlässt das Gerät
 - ☁ **OpenAI & Gemini** als Alternative – eigene API-Keys, verschlüsselt mit Windows-DPAPI
-- ✍ **Diktat-Stile** – per Hotkey zwischen Normal, Ticket-Eintrag, E-Mail, Stichpunkten oder eigenem Prompt wechseln
+- ✍ **Diktat-Stile** – per Hotkey zwischen Normal, Korrigiert, Ticket-Eintrag, E-Mail, Stichpunkten oder eigenem Prompt wechseln
 - 🗣 **Sprachbefehle** – „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“
 - 🖥 **Citrix & RDP** – tippt den Text automatisch Zeichen für Zeichen, wenn die Zwischenablage-Umleitung gesperrt ist
 - ⌨ **Alles per Hotkey** – Diktat, offener Modus, Abbrechen, letzten Text einfügen, Engine und Stil wechseln, Fenster öffnen
@@ -71,7 +71,7 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 | Abbrechen | `Esc` | nur während Aufnahme/Transkription aktiv |
 | Letzten Text einfügen | `Strg + Alt + V` | |
 | Engine wechseln | `Strg + Alt + E` | NPU → OpenAI → Gemini |
-| Stil wechseln | `Strg + Alt + M` | Normal → Ticket → E-Mail → Stichpunkte → Eigener Prompt |
+| Stil wechseln | `Strg + Alt + M` | Normal → Korrigiert → Ticket → E-Mail → Stichpunkte → Eigener Prompt |
 | Fenster öffnen | `Strg + Alt + T` | |
 
 Alle Kombinationen lassen sich im Fenster unter **Hotkeys** per Tastendruck neu belegen. Konflikte mit anderen Programmen werden angezeigt.
@@ -101,6 +101,7 @@ Ein **Stil** formt das Diktat nach der Erkennung per Sprachmodell um (OpenAI `gp
 | Stil | Ergebnis |
 |---|---|
 | Normal | Text wie gesprochen (keine KI-Nachbearbeitung) |
+| **Korrigiert** | nur Rechtschreibung, Grammatik, Füllwörter („äh“, „halt“), Selbstkorrekturen und falsch erkannte Fachbegriffe – deine Formulierung bleibt |
 | Ticket-Eintrag | sachlich, gegliedert in Problem / Durchgeführte Schritte / Ergebnis |
 | E-Mail | Anrede, Text, Grußformel |
 | Stichpunkte | knappe Liste |

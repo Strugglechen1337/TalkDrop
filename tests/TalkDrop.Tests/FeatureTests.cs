@@ -1,4 +1,6 @@
 using TalkDrop.App;
+using TalkDrop.Core.Config;
+using TalkDrop.PostProcess;
 using TalkDrop.Core.Text;
 using TalkDrop.Engines.Npu;
 using TalkDrop.Engines.Vad;
@@ -90,4 +92,37 @@ public class UpdateCheckerTests
     [InlineData("nonsense", "0.2.0", false)]
     public void IsNewer(string tag, string current, bool expected) =>
         Assert.Equal(expected, UpdateChecker.IsNewer(tag, current));
+}
+
+public class DictationStyleTests
+{
+    [Fact]
+    public void Corrected_ComesRightAfterNormal()
+    {
+        Assert.Equal(DictationStyles.Normal, DictationStyles.All[0]);
+        Assert.Equal(DictationStyles.Corrected, DictationStyles.All[1]);
+        Assert.Equal("Korrigiert", DictationStyles.Label(DictationStyles.Corrected));
+    }
+
+    [Fact]
+    public void EveryStyleExceptNormal_HasAPrompt()
+    {
+        foreach (var style in DictationStyles.All)
+        {
+            var prompt = TextRewriter.PromptFor(new PostProcessSettings { Style = style });
+            Assert.Equal(style == DictationStyles.Normal, string.IsNullOrWhiteSpace(prompt));
+        }
+    }
+
+    [Fact]
+    public async Task Normal_ReturnsTextUnchanged_WithoutNetwork()
+    {
+        var text = await TextRewriter.RewriteAsync("äh hallo", new PostProcessSettings(), new NoSecrets(), CancellationToken.None);
+        Assert.Equal("äh hallo", text);
+    }
+
+    private sealed class NoSecrets : TalkDrop.Core.Security.ISecretProvider
+    {
+        public string? Get(string name) => null;
+    }
 }

@@ -20,6 +20,12 @@ public static class TextRewriter
 
     public static string PromptFor(PostProcessSettings settings) => settings.Style switch
     {
+        DictationStyles.Corrected =>
+            "Korrigiere den Text nur minimal: Rechtschreibung, Grammatik, Zeichensetzung und Groß-/Kleinschreibung. " +
+            "Entferne Füllwörter (äh, ähm, also, halt, quasi, sozusagen), Stotterer, Wortwiederholungen und Selbstkorrekturen " +
+            "(bei „nein, ich meine …“ gilt die korrigierte Aussage). Korrigiere offensichtlich falsch erkannte Wörter, " +
+            "besonders Fachbegriffe, anhand des Zusammenhangs. Behalte Wortwahl, Satzbau, Reihenfolge, Tonfall und Länge bei – " +
+            "nicht umformulieren, nicht zusammenfassen, nichts ergänzen. Zeilenumbrüche und Aufzählungen bleiben erhalten.",
         DictationStyles.Ticket =>
             "Formuliere daraus einen sachlichen Ticket-Eintrag für ein IT-Ticketsystem: kurze, präzise Sätze im Perfekt oder Präsens, " +
             "keine Anrede, keine Ich-Form-Floskeln. Wenn sinnvoll gegliedert in 'Problem:', 'Durchgeführte Schritte:' und 'Ergebnis/Nächste Schritte:'.",
@@ -32,7 +38,12 @@ public static class TextRewriter
         _ => string.Empty,
     };
 
-    public static async Task<string> RewriteAsync(string text, PostProcessSettings settings, ISecretProvider secrets, CancellationToken ct)
+    public static async Task<string> RewriteAsync(
+        string text,
+        PostProcessSettings settings,
+        ISecretProvider secrets,
+        CancellationToken ct,
+        IReadOnlyList<string>? vocabulary = null)
     {
         var instruction = PromptFor(settings);
         if (settings.Style == DictationStyles.Normal || string.IsNullOrWhiteSpace(instruction) || string.IsNullOrWhiteSpace(text))
@@ -48,6 +59,10 @@ public static class TextRewriter
         }
 
         var system = BaseRules + " " + instruction;
+        if (vocabulary is { Count: > 0 })
+        {
+            system += " Korrekte Schreibweise von Fachbegriffen: " + string.Join(", ", vocabulary) + ".";
+        }
         var result = settings.Provider == EngineIds.Gemini
             ? await GeminiAsync(system, text, settings.GeminiModel, key, ct).ConfigureAwait(false)
             : await OpenAiAsync(system, text, settings, key, ct).ConfigureAwait(false);

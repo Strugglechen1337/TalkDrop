@@ -324,7 +324,7 @@ internal sealed class MainWindow : Form
         AddHotkeyLine(keys, "Abbrechen", _app.Config.Hotkeys.Cancel, "verwirft die Aufnahme");
         AddHotkeyLine(keys, "Letzten Text einfügen", _app.Config.Hotkeys.PasteLast, string.Empty);
         AddHotkeyLine(keys, "Engine wechseln", _app.Config.Hotkeys.CycleEngine, "NPU → OpenAI → Gemini");
-        AddHotkeyLine(keys, "Stil wechseln", _app.Config.Hotkeys.CycleStyle, "Normal → Ticket → Mail …");
+        AddHotkeyLine(keys, "Stil wechseln", _app.Config.Hotkeys.CycleStyle, "Normal → Korrigiert → Ticket …");
         AddHotkeyLine(keys, "Fenster öffnen", _app.Config.Hotkeys.ShowWindow, string.Empty);
         keys.Add(Theme.Secondary("Hotkeys ändern", (_, _) => Navigate("hotkeys")));
         root.Controls.Add(keys);
@@ -360,7 +360,7 @@ internal sealed class MainWindow : Form
         more.Row("Abbrechen", _hkCancel, Hint("nur während Aufnahme aktiv"));
         more.Row("Letzten Text einfügen", _hkPaste);
         more.Row("Engine wechseln", _hkCycle);
-        more.Row("Stil wechseln", _hkStyle, Hint("Normal → Ticket → Mail → …"));
+        more.Row("Stil wechseln", _hkStyle, Hint("Normal → Korrigiert → Ticket → …"));
         more.Row("Fenster öffnen", _hkShow);
         more.Add(Theme.Secondary("Standardwerte", (_, _) =>
         {
@@ -421,7 +421,7 @@ internal sealed class MainWindow : Form
 
     private Control BuildStyles()
     {
-        var root = PageRoot("Stile & Befehle", "Ein Stil formt das Diktat per KI um, z. B. zum Ticket-Eintrag. Wechsel per Hotkey – das Overlay zeigt den aktiven Stil.");
+        var root = PageRoot("Stile & Befehle", "Ein Stil korrigiert oder formt das Diktat per KI um – von „Korrigiert“ (nur Fehler und Füllwörter) bis zum Ticket-Eintrag. Wechsel per Hotkey – das Overlay zeigt den aktiven Stil.");
 
         var styles = new Card("Aktiver Stil", "„Normal“ fügt den erkannten Text direkt ein. Alle anderen Stile senden den Text (nicht das Audio) an das gewählte Sprachmodell.", CardWidth);
         foreach (var radio in _styleRadios)

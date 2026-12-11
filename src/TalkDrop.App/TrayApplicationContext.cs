@@ -631,7 +631,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
                     using var rewriteTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     rewriteTimeout.CancelAfter(TimeSpan.FromSeconds(45));
                     var sw = Stopwatch.StartNew();
-                    text = await TextRewriter.RewriteAsync(text, Config.PostProcess, Secrets, rewriteTimeout.Token);
+                    text = await TextRewriter.RewriteAsync(text, Config.PostProcess, Secrets, rewriteTimeout.Token, Config.Vocabulary);
                     Log.Info($"Rewritten as {Config.PostProcess.Style} in {sw.ElapsedMilliseconds} ms");
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)

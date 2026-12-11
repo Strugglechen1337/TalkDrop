@@ -89,7 +89,7 @@ public sealed class HotkeySettings
 
     public string ShowWindow { get; set; } = "Ctrl+Alt+T";
 
-    /// <summary>Cycles the dictation style (normal → ticket → mail → bullets → custom).</summary>
+    /// <summary>Cycles the dictation style (normal → corrected → ticket → mail → bullets → custom).</summary>
     public string CycleStyle { get; set; } = "Ctrl+Alt+M";
 }
 
@@ -195,7 +195,7 @@ public sealed class PostProcessSettings
     /// <summary>Kept for old configs; the active style decides.</summary>
     public bool Enabled { get; set; }
 
-    /// <summary>"normal" (no rewrite), "ticket", "mail", "bullets", "custom".</summary>
+    /// <summary>"normal" (no rewrite), "corrected", "ticket", "mail", "bullets", "custom".</summary>
     public string Style { get; set; } = DictationStyles.Normal;
 
     /// <summary>"openai" or "gemini" – uses the API key of that engine.</summary>
@@ -214,15 +214,17 @@ public sealed class PostProcessSettings
 public static class DictationStyles
 {
     public const string Normal = "normal";
+    public const string Corrected = "corrected";
     public const string Ticket = "ticket";
     public const string Mail = "mail";
     public const string Bullets = "bullets";
     public const string Custom = "custom";
 
-    public static readonly string[] All = [Normal, Ticket, Mail, Bullets, Custom];
+    public static readonly string[] All = [Normal, Corrected, Ticket, Mail, Bullets, Custom];
 
     public static string Label(string style) => style switch
     {
+        Corrected => "Korrigiert",
         Ticket => "Ticket-Eintrag",
         Mail => "E-Mail",
         Bullets => "Stichpunkte",

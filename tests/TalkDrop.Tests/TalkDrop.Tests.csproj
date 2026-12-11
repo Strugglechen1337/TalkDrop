@@ -16,6 +16,7 @@
     <ProjectReference Include="..\..\src\TalkDrop.Core\TalkDrop.Core.csproj" />
     <ProjectReference Include="..\..\src\TalkDrop.Engines\TalkDrop.Engines.csproj" />
     <ProjectReference Include="..\..\src\TalkDrop.App\TalkDrop.App.csproj" />
+    <ProjectReference Include="..\..\src\TalkDrop.PostProcess\TalkDrop.PostProcess.csproj" />
   </ItemGroup>
 
 </Project>
