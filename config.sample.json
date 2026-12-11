@@ -1,8 +1,8 @@
 {
-  "hotkey": "Ctrl+Win",
+  "hotkey": "Ctrl+Alt+Space",
   "mode": "push-to-talk",
   "language": "de",
-  "engine": "local",
+  "engine": "openai",
   "openai": {
     "model": "gpt-transcribe",
     "endpoint": "https://api.openai.com/v1/audio/transcriptions"
@@ -14,10 +14,19 @@
     "model": "models/ggml-small-q5_1.bin",
     "threads": 8
   },
-  "vocabulary": ["Citrix", "NetScaler", "StoreFront", "FSLogix", "PVS", "VDA", "Active Directory"],
+  "vocabulary": [
+    "Citrix",
+    "NetScaler",
+    "StoreFront",
+    "FSLogix",
+    "PVS",
+    "VDA",
+    "Active Directory"
+  ],
   "postProcess": {
     "enabled": false,
     "style": "ticket"
   },
-  "keepAudio": false
+  "keepAudio": false,
+  "maxRecordingSeconds": 600
 }

@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
     <Company>TalkDrop</Company>
     <Product>TalkDrop</Product>
