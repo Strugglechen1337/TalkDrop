@@ -23,19 +23,22 @@ Jede Phase endet mit einem Test auf dem echten Firmen-Laptop (Gate).
 
 **Gate:** Diktierter Satz landet in Outlook und Teams.
 
-## Phase 2 – Lokal
+## Phase 2 – Lokal auf der NPU
 
-- [ ] `WhisperCppTranscriber` (Whisper.net ARM64 prüfen, sonst `whisper-cli.exe`)
-- [ ] Modellverwaltung (`models\`, Download mit Proxy oder manuell)
-- [ ] Silero-VAD
+- [x] `QnnWhisperTranscriber` (ONNX Runtime QNN EP, Qualcomm-AI-Hub-Modelle, X2 Elite / v81)
+- [x] Log-Mel-Spektrogramm + Whisper-Tokenizer in C# (verifiziert gegen transformers/tiktoken)
+- [x] Modellverwaltung (`models\npu`, Download über Proxy oder ZIP manuell ablegen)
+- [x] Preload beim Start, Sessions gecacht
 - [x] `GeminiTranscriber`
 - [x] Engine-Auswahl im Tray-Menü
+- [ ] Praxistest auf dem X2 Elite (Latenz, Qualität Deutsch)
+- [ ] Optional: Silero-VAD, Stille am Anfang/Ende abschneiden
 
-**Gate:** `small` liefert < 3 s Latenz für 15 s Sprache.
+**Gate:** `whisper_small` auf der NPU liefert < 3 s Latenz für 15 s Sprache.
 
 ## Phase 3 – NPU und Komfort
 
-- [ ] `QnnWhisperTranscriber` (ONNX Runtime QNN EP, Qualcomm-AI-Hub-Modelle)
+- [ ] Whisper Large-V3-Turbo auf der NPU (128 Mel-Bänder, neue Token-IDs)
 - [ ] `TalkDrop.PostProcess`: LLM-Cleanup (Stil „ticket“, „mail“)
 - [ ] Verlauf der letzten 20 Diktate
 - [ ] Datei-Transkription

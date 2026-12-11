@@ -35,8 +35,8 @@ Hotkey → Recorder (NAudio/WASAPI, 16 kHz) → VAD (Silero ONNX) → Engine-Rou
 | --- | --- | --- |
 | OpenAI | Cloud | `POST /v1/audio/transcriptions`, Modell konfigurierbar (`gpt-transcribe`, `gpt-4o-mini-transcribe`), `prompt`/`keywords` für Vokabular |
 | Gemini | Cloud | `generateContent`, Audio inline (< 20 MB), strikter Transkriptions-Prompt |
-| whisper.cpp | lokal CPU | Standard. Whisper.net oder `whisper-cli.exe` (ARM64-Build) als Subprozess; Modell `small`/`medium` quantisiert |
-| Whisper ONNX + QNN | lokal NPU | Phase 3. `Microsoft.ML.OnnxRuntime.QNN`, Modelle aus Qualcomm AI Hub; X2-Support prüfen |
+| whisper.cpp | lokal CPU | Nicht umgesetzt (NPU ersetzt es). Whisper.net oder `whisper-cli.exe` (ARM64-Build) als Subprozess; Modell `small`/`medium` quantisiert |
+| Whisper ONNX + QNN | lokal NPU | **Standard (Phase 2).** `Microsoft.ML.OnnxRuntime.QNN` 1.24 (QNN 2.42, v81), Qualcomm-AI-Hub-Modelle v0.48.0 |
 
 ## Tech-Stack
 

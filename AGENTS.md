@@ -21,9 +21,11 @@ Details: `docs/KONZEPT.md`. Arbeitsreihenfolge: `docs/ROADMAP.md` (Phase für Ph
 
 ## Konventionen
 
-- Nullable aktiviert, `TreatWarningsAsErrors` für neue Projekte
+- Nullable aktiviert, keine Compiler-Warnungen einchecken
 - Async durchgängig, `CancellationToken` in jeder Engine-Methode
-- Logging über `Microsoft.Extensions.Logging` (Serilog-File-Sink)
+- Logging über `TalkDrop.Core.Log` (eigener File-Logger, keine Secrets/Transkripte loggen)
+- Möglichst keine NuGet-Abhängigkeiten; Ausnahme: `Microsoft.ML.OnnxRuntime.QNN` (NPU)
+- NPU-Modelle folgen dem Qualcomm-HfWhisper-I/O-Vertrag (siehe `QnnWhisperTranscriber`); ORT-/QAIRT-Version und Modell-Release müssen zusammenpassen
 - Unit-Tests für Pipeline, Config und Engines (HTTP gemockt) in `tests/`
 
 ## Build
