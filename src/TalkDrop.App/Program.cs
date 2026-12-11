@@ -20,6 +20,7 @@ internal static class Program
         // Renders the real UI with demo data into PNGs (used by CI for the README screenshots).
         if (args.Length >= 2 && args[0] == "--screenshots")
         {
+            Theme.Initialize(args.Length >= 3 ? args[2] : "light");
             return ScreenshotRenderer.Render(args[1]);
         }
 
@@ -32,7 +33,10 @@ internal static class Program
             return 1;
         }
 
-        Application.Run(new TrayApplicationContext());
+        var firstRun = !File.Exists(AppPaths.ConfigFile);
+        var config = TalkDrop.Core.Config.ConfigStore.Load();
+        Theme.Initialize(config.Ui.Theme);
+        Application.Run(new TrayApplicationContext(config, firstRun));
         return 0;
     }
 }

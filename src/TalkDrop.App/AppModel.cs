@@ -34,6 +34,11 @@ internal interface IAppController
 
     string NpuStatus { get; }
 
+    /// <summary>Set when a newer GitHub release exists, e.g. "Version 0.3.0 ist verfügbar".</summary>
+    string? UpdateInfo { get; }
+
+    string? UpdateUrl { get; }
+
     event Action? Changed;
 
     void ToggleDictation();

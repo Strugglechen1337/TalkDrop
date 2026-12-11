@@ -5,21 +5,68 @@ namespace TalkDrop.App.Ui;
 /// <summary>Colours, fonts and small control factories for a clean, flat look.</summary>
 internal static class Theme
 {
-    public static readonly Color Accent = Color.FromArgb(37, 99, 235);
-    public static readonly Color AccentDark = Color.FromArgb(29, 78, 216);
-    public static readonly Color AccentSoft = Color.FromArgb(219, 234, 254);
-    public static readonly Color Violet = Color.FromArgb(124, 58, 237);
-    public static readonly Color Sidebar = Color.FromArgb(17, 24, 39);
-    public static readonly Color SidebarHover = Color.FromArgb(31, 41, 55);
-    public static readonly Color SidebarText = Color.FromArgb(156, 163, 175);
-    public static readonly Color Background = Color.FromArgb(243, 244, 246);
-    public static readonly Color Card = Color.White;
-    public static readonly Color Border = Color.FromArgb(229, 231, 235);
-    public static readonly Color Text = Color.FromArgb(17, 24, 39);
-    public static readonly Color Muted = Color.FromArgb(107, 114, 128);
-    public static readonly Color Danger = Color.FromArgb(220, 38, 38);
-    public static readonly Color Success = Color.FromArgb(22, 163, 74);
-    public static readonly Color Warning = Color.FromArgb(217, 119, 6);
+    public static bool IsDark { get; private set; }
+
+    public static Color Accent { get; private set; } = Color.FromArgb(37, 99, 235);
+    public static Color AccentDark { get; private set; } = Color.FromArgb(29, 78, 216);
+    public static Color AccentSoft { get; private set; } = Color.FromArgb(219, 234, 254);
+    public static Color Violet { get; private set; } = Color.FromArgb(124, 58, 237);
+    public static Color Sidebar { get; private set; } = Color.FromArgb(17, 24, 39);
+    public static Color SidebarHover { get; private set; } = Color.FromArgb(31, 41, 55);
+    public static Color SidebarText { get; private set; } = Color.FromArgb(156, 163, 175);
+    public static Color Background { get; private set; } = Color.FromArgb(243, 244, 246);
+    public static Color Card { get; private set; } = Color.White;
+    public static Color Input { get; private set; } = Color.White;
+    public static Color Border { get; private set; } = Color.FromArgb(229, 231, 235);
+    public static Color Text { get; private set; } = Color.FromArgb(17, 24, 39);
+    public static Color Muted { get; private set; } = Color.FromArgb(107, 114, 128);
+    public static Color Danger { get; private set; } = Color.FromArgb(220, 38, 38);
+    public static Color Success { get; private set; } = Color.FromArgb(22, 163, 74);
+    public static Color Warning { get; private set; } = Color.FromArgb(217, 119, 6);
+
+    /// <summary>"auto" follows the Windows app theme; call before creating any window.</summary>
+    public static void Initialize(string? mode)
+    {
+        IsDark = mode switch
+        {
+            "dark" => true,
+            "light" => false,
+            _ => WindowsUsesDarkTheme(),
+        };
+
+        if (!IsDark)
+        {
+            return;
+        }
+
+        Accent = Color.FromArgb(59, 130, 246);
+        AccentDark = Color.FromArgb(37, 99, 235);
+        AccentSoft = Color.FromArgb(30, 58, 138);
+        Sidebar = Color.FromArgb(10, 14, 23);
+        SidebarHover = Color.FromArgb(30, 36, 50);
+        Background = Color.FromArgb(17, 24, 39);
+        Card = Color.FromArgb(31, 41, 55);
+        Input = Color.FromArgb(17, 24, 39);
+        Border = Color.FromArgb(55, 65, 81);
+        Text = Color.FromArgb(243, 244, 246);
+        Muted = Color.FromArgb(156, 163, 175);
+        Danger = Color.FromArgb(248, 113, 113);
+        Success = Color.FromArgb(74, 222, 128);
+        Warning = Color.FromArgb(251, 191, 36);
+    }
+
+    private static bool WindowsUsesDarkTheme()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return key?.GetValue("AppsUseLightTheme") is int value && value == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static readonly Font Title = new("Segoe UI Semibold", 18f);
     public static readonly Font Heading = new("Segoe UI Semibold", 11.5f);
@@ -72,7 +119,7 @@ internal static class Theme
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlatStyle = FlatStyle.Flat,
-            BackColor = Color.White,
+            BackColor = Card,
             ForeColor = Text,
             Font = Body,
             Padding = new Padding(12, 5, 12, 5),
@@ -105,6 +152,8 @@ internal static class Theme
     {
         Width = width,
         Font = Body,
+        BackColor = Input,
+        ForeColor = Text,
         BorderStyle = BorderStyle.FixedSingle,
         UseSystemPasswordChar = password,
         Margin = new Padding(0, 4, 8, 4),
@@ -127,6 +176,8 @@ internal static class Theme
         DecimalPlaces = decimals,
         Width = 110,
         Font = Body,
+        BackColor = Input,
+        ForeColor = Text,
         Margin = new Padding(0, 4, 8, 4),
     };
 
@@ -137,6 +188,9 @@ internal static class Theme
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 240,
             Font = Body,
+            BackColor = Input,
+            ForeColor = Text,
+            FlatStyle = IsDark ? FlatStyle.Flat : FlatStyle.Standard,
             Margin = new Padding(0, 4, 8, 4),
         };
         combo.Items.AddRange(items);

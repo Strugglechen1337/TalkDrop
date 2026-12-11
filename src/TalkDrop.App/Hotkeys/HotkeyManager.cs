@@ -12,6 +12,7 @@ internal enum HotkeyAction
     PasteLast = 4,
     CycleEngine = 5,
     ShowWindow = 6,
+    CycleStyle = 7,
 }
 
 /// <summary>

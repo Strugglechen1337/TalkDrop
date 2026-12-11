@@ -10,6 +10,8 @@ using TalkDrop.Core.Security;
 using TalkDrop.Core.Text;
 using TalkDrop.Engines;
 using TalkDrop.Engines.Npu;
+using TalkDrop.Engines.Vad;
+using TalkDrop.PostProcess;
 
 namespace TalkDrop.App;
 
@@ -29,6 +31,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     private readonly SemaphoreSlim _pipeline = new(1, 1);
     private readonly System.Windows.Forms.Timer _maxTimer = new();
     private readonly System.Windows.Forms.Timer _openTimer = new() { Interval = 100 };
+    private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 1000 };
     private readonly List<HistoryEntry> _history = new();
     private readonly List<string> _hotkeyErrors = new();
 
@@ -50,12 +53,14 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     private bool _openMode;
     private bool _npuLoading;
     private bool _downloading;
+    private bool _previewRunning;
+    private bool _rewriting;
+    private SileroVad? _vad;
 
-    public TrayApplicationContext()
+    public TrayApplicationContext(AppConfig config, bool firstRun)
     {
         Log.Cleanup();
-        var firstRun = !File.Exists(AppPaths.ConfigFile);
-        Config = ConfigStore.Load();
+        Config = config;
         Secrets = new SecretStore(AppPaths.SecretsFile);
 
         foreach (var id in EngineOrder)
@@ -94,8 +99,11 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             StopAndTranscribe();
         };
         _openTimer.Tick += (_, _) => OpenModeTick();
+        _previewTimer.Tick += (_, _) => PreviewTick();
+        Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
 
         ApplyConfig();
+        _ = CheckForUpdatesAsync();
         Log.Info($"Started {MainWindow.AppVersion}. BaseDir={AppPaths.BaseDir} Portable={AppPaths.IsPortable} Arch={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
 
         if (firstRun)
@@ -123,6 +131,10 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     public IReadOnlyList<HistoryEntry> History => _history;
 
     public IReadOnlyList<string> HotkeyErrors => _hotkeyErrors;
+
+    public string? UpdateInfo { get; private set; }
+
+    public string? UpdateUrl { get; private set; }
 
     public event Action? Changed;
 
@@ -207,6 +219,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         AddOptional(actions, HotkeyAction.PasteLast, Config.Hotkeys.PasteLast);
         AddOptional(actions, HotkeyAction.CycleEngine, Config.Hotkeys.CycleEngine);
         AddOptional(actions, HotkeyAction.ShowWindow, Config.Hotkeys.ShowWindow);
+        AddOptional(actions, HotkeyAction.CycleStyle, Config.Hotkeys.CycleStyle);
         HotkeyDefinition.TryParseOptional(Config.Hotkeys.Cancel, out var cancel, out _);
 
         _hotkeyErrors.AddRange(_hotkeys.Apply(actions, pushToTalk, cancel));
@@ -220,6 +233,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             item.Checked = (string?)item.Tag == Config.Engine;
         }
 
+        _recorder.DeviceName = Config.Microphone;
         TrimHistory();
         UpdateState();
         _ = PreloadNpuAsync();
@@ -329,6 +343,13 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             case HotkeyAction.ShowWindow:
                 ShowMainWindow();
                 break;
+            case HotkeyAction.CycleStyle:
+                var styles = DictationStyles.All;
+                Config.PostProcess.Style = styles[(Array.IndexOf(styles, Config.PostProcess.Style) + 1) % styles.Length];
+                ConfigStore.Save(Config);
+                _tray.ShowBalloonTip(1500, "TalkDrop", $"Stil: {DictationStyles.Label(Config.PostProcess.Style)}", ToolTipIcon.None);
+                UpdateState();
+                break;
         }
     }
 
@@ -370,6 +391,11 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             _maxTimer.Start();
             _hotkeys.SetCancelActive(true);
             Beep(start: true);
+            if (Config.Engine == EngineIds.Npu && Config.Npu.LivePreview && TranscriberFactory.LoadedNpu is not null)
+            {
+                _previewTimer.Start();
+            }
+
             UpdateState();
         }
         catch (Exception ex)
@@ -386,6 +412,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         }
 
         _maxTimer.Stop();
+        StopPreview();
         Recording recording;
         try
         {
@@ -416,6 +443,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     {
         Log.Info("Cancelled by user");
         _maxTimer.Stop();
+        StopPreview();
         if (_openMode)
         {
             StopOpenMode(flush: false);
@@ -444,7 +472,15 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         try
         {
             var o = Config.OpenMode;
-            _segmenter = new SpeechSegmenter(o.SilenceMs, o.MinSpeechMs, o.MaxSegmentSeconds * 1000, Config.SilenceThreshold);
+            ISpeechProbability? vad = null;
+            if (o.UseSileroVad)
+            {
+                _vad ??= SileroVad.TryCreate();
+                _vad?.Reset();
+                vad = _vad;
+            }
+
+            _segmenter = new SpeechSegmenter(o.SilenceMs, o.MinSpeechMs, o.MaxSegmentSeconds * 1000, Config.SilenceThreshold, vad);
             _recorder.Start();
             _openMode = true;
             _openInserted = 0;
@@ -452,7 +488,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             _openTimer.Start();
             _hotkeys.SetCancelActive(true);
             Beep(start: true);
-            Log.Info("Open mode started");
+            Log.Info($"Open mode started (VAD: {(_segmenter.UsesNeuralVad ? "Silero" : "energy")})");
             UpdateState();
         }
         catch (Exception ex)
@@ -585,12 +621,41 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
                 return;
             }
 
+            text = VoiceCommands.Apply(text, Config.VoiceCommands.Enabled, Config.VoiceCommands.SpokenPunctuation);
+            if (Config.PostProcess.Style != DictationStyles.Normal)
+            {
+                _rewriting = true;
+                UpdateState();
+                try
+                {
+                    using var rewriteTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    rewriteTimeout.CancelAfter(TimeSpan.FromSeconds(45));
+                    var sw = Stopwatch.StartNew();
+                    text = await TextRewriter.RewriteAsync(text, Config.PostProcess, Secrets, rewriteTimeout.Token);
+                    Log.Info($"Rewritten as {Config.PostProcess.Style} in {sw.ElapsedMilliseconds} ms");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
+                {
+                    // Never lose the dictation: insert the plain transcript instead.
+                    ShowError("Stil konnte nicht angewendet werden – Originaltext eingefügt", ex);
+                }
+                finally
+                {
+                    _rewriting = false;
+                }
+
+                if (token.IsCancellationRequested)
+                {
+                    return;
+                }
+            }
+
             if (fromOpenMode && Config.OpenMode.AddSpace && _openInserted > 0)
             {
                 text = " " + text;
             }
 
-            await TextInserter.InsertAsync(text);
+            await TextInserter.InsertAsync(text, Config.Insert);
             if (fromOpenMode)
             {
                 _openInserted++;
@@ -628,7 +693,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     {
         try
         {
-            await TextInserter.InsertAsync(text);
+            await TextInserter.InsertAsync(text, Config.Insert);
         }
         catch (Exception ex)
         {
@@ -673,6 +738,89 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         }
     }
 
+    // ================================================================ live preview, lock, updates
+
+    private void PreviewTick()
+    {
+        if (!_recorder.IsRecording || _openMode || _previewRunning || _transcribing > 0)
+        {
+            return;
+        }
+
+        var npu = TranscriberFactory.LoadedNpu;
+        var pcm = _recorder.PeekPcm();
+        if (npu is null || pcm.Length < WaveInRecorder.SampleRate * 2)
+        {
+            return;
+        }
+
+        _previewRunning = true;
+        var language = Config.Language;
+        _ = Task.Run(() =>
+            {
+                var floats = new float[pcm.Length / 2];
+                for (var i = 0; i < floats.Length; i++)
+                {
+                    floats[i] = (short)(pcm[2 * i] | (pcm[2 * i + 1] << 8)) / 32768f;
+                }
+
+                return npu.TryPreview(floats, language);
+            })
+            .ContinueWith(
+                t =>
+                {
+                    _previewRunning = false;
+                    if (t.Status == TaskStatus.RanToCompletion && _recorder.IsRecording && !_openMode && Config.Ui.Overlay)
+                    {
+                        _overlay.ShowPreview(t.Result);
+                    }
+                },
+                TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    private void StopPreview()
+    {
+        _previewTimer.Stop();
+        _overlay.ShowPreview(null);
+    }
+
+    private void OnSessionSwitch(object? sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        if (e.Reason != Microsoft.Win32.SessionSwitchReason.SessionLock)
+        {
+            return;
+        }
+
+        if (_openMode && Config.OpenMode.StopOnLock)
+        {
+            Log.Info("Windows locked - stopping open mode");
+            StopOpenMode(flush: false);
+        }
+        else if (_recorder.IsRecording)
+        {
+            Log.Info("Windows locked - cancelling recording");
+            CancelAll();
+        }
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        if (!Config.Ui.CheckUpdates)
+        {
+            return;
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(8));
+        var update = await UpdateChecker.CheckAsync(MainWindow.AppVersion, CancellationToken.None);
+        if (update is { } u)
+        {
+            UpdateInfo = $"Version {u.Version} ist verfügbar (du hast {MainWindow.AppVersion}).";
+            UpdateUrl = u.Url;
+            _tray.ShowBalloonTip(5000, "TalkDrop-Update", UpdateInfo, ToolTipIcon.Info);
+            Changed?.Invoke();
+        }
+    }
+
     // ================================================================ UI state
 
     private void UpdateState()
@@ -694,7 +842,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         {
             State = AppState.Recording;
             StatusText = $"Aufnahme läuft ({engine}).";
-            overlayText = "Aufnahme";
+            overlayText = Config.PostProcess.Style == DictationStyles.Normal ? "Aufnahme" : $"Aufnahme · {DictationStyles.Label(Config.PostProcess.Style)}";
             trayState = TrayState.Recording;
         }
         else if (_npuLoading)
@@ -707,8 +855,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         else if (_transcribing > 0)
         {
             State = AppState.Transcribing;
-            StatusText = $"Transkribiert mit {engine} …";
-            overlayText = "Transkribiert …";
+            StatusText = _rewriting ? $"Formuliere als {DictationStyles.Label(Config.PostProcess.Style)} …" : $"Transkribiert mit {engine} …";
+            overlayText = _rewriting ? $"Formuliere als {DictationStyles.Label(Config.PostProcess.Style)} …" : "Transkribiert …";
             trayState = TrayState.Transcribing;
         }
         else if (DateTime.Now < _errorUntil)
@@ -728,7 +876,9 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
         _tray.Icon = TrayIcons.For(trayState);
         _tray.Text = Truncate(State == AppState.Idle ? $"TalkDrop – bereit ({hotkey})" : "TalkDrop – " + (overlayText.Length > 0 ? overlayText : StatusText));
-        _statusItem.Text = $"{hotkey} ({mode}) · {engine}";
+        _statusItem.Text = Config.PostProcess.Style == DictationStyles.Normal
+            ? $"{hotkey} ({mode}) · {engine}"
+            : $"{hotkey} ({mode}) · {engine} · {DictationStyles.Label(Config.PostProcess.Style)}";
         _dictateItem.Text = _recorder.IsRecording && !_openMode ? "Diktat stoppen" : "Diktat starten";
         _openItem.Checked = _openMode;
 
@@ -870,6 +1020,9 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         Log.Info("Exiting");
         _maxTimer.Stop();
         _openTimer.Stop();
+        _previewTimer.Stop();
+        Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+        _vad?.Dispose();
         _hotkeys.Dispose();
         _recorder.Dispose();
         _overlay.Dispose();

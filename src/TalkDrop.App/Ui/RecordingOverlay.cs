@@ -19,6 +19,7 @@ internal sealed class RecordingOverlay : Form
     private DateTime _since = DateTime.Now;
     private AppState _state = AppState.Idle;
     private string _text = string.Empty;
+    private string? _preview;
 
     public RecordingOverlay()
     {
@@ -28,15 +29,50 @@ internal sealed class RecordingOverlay : Form
         Size = new Size(300, 52);
         BackColor = Color.FromArgb(17, 24, 39);
         DoubleBuffered = true;
-        using (var shape = Theme.RoundedRect(new RectangleF(0, 0, Width, Height), Height / 2f))
-        {
-            Region = new Region(shape);
-        }
+        ApplyShape();
 
         _timer.Tick += (_, _) => Tick();
     }
 
     protected override bool ShowWithoutActivation => true;
+
+    /// <summary>Live transcript preview shown under the status line (null hides it).</summary>
+    public void ShowPreview(string? text)
+    {
+        var preview = string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+        if (preview is { Length: > 70 })
+        {
+            preview = "… " + preview[^68..];
+        }
+
+        if (preview == _preview)
+        {
+            return;
+        }
+
+        _preview = preview;
+        var size = _preview is null ? new Size(300, 52) : new Size(520, 78);
+        if (Size != size)
+        {
+            Size = size;
+            ApplyShape();
+            Reposition();
+        }
+
+        Invalidate();
+    }
+
+    private void ApplyShape()
+    {
+        using var shape = Theme.RoundedRect(new RectangleF(0, 0, Width, Height), _preview is null ? Height / 2f : 18f);
+        Region = new Region(shape);
+    }
+
+    private void Reposition()
+    {
+        var screen = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Location = new Point(screen.Left + (screen.Width - Width) / 2, screen.Bottom - Height - 28);
+    }
 
     protected override CreateParams CreateParams
     {
@@ -53,6 +89,7 @@ internal sealed class RecordingOverlay : Form
         if (state is AppState.Idle or AppState.Error)
         {
             _timer.Stop();
+            ShowPreview(null);
             Hide();
             _state = state;
             return;
@@ -68,8 +105,7 @@ internal sealed class RecordingOverlay : Form
         _text = text;
         _levelSource = levelSource;
 
-        var screen = Screen.FromPoint(Cursor.Position).WorkingArea;
-        Location = new Point(screen.Left + (screen.Width - Width) / 2, screen.Bottom - Height - 28);
+        Reposition();
         if (!Visible)
         {
             Show();
@@ -93,13 +129,14 @@ internal sealed class RecordingOverlay : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
+        var band = 52f;
         var color = Theme.StateColor(_state);
         var pulse = (float)(0.6 + 0.4 * Math.Sin((DateTime.Now - _since).TotalMilliseconds / 250.0));
         using (var halo = new SolidBrush(Color.FromArgb((int)(90 * pulse), color)))
         using (var dot = new SolidBrush(color))
         {
-            g.FillEllipse(halo, 14, Height / 2f - 11, 22, 22);
-            g.FillEllipse(dot, 19, Height / 2f - 6, 12, 12);
+            g.FillEllipse(halo, 14, band / 2f - 11, 22, 22);
+            g.FillEllipse(dot, 19, band / 2f - 6, 12, 12);
         }
 
         var elapsed = DateTime.Now - _since;
@@ -109,7 +146,14 @@ internal sealed class RecordingOverlay : Form
         using (var font = new Font("Segoe UI Semibold", 10f))
         using (var brush = new SolidBrush(Color.White))
         {
-            g.DrawString(label, font, brush, 44, Height / 2f - 10);
+            g.DrawString(label, font, brush, 44, band / 2f - 10);
+        }
+
+        if (_preview is not null)
+        {
+            using var font = new Font("Segoe UI", 9.5f);
+            using var brush = new SolidBrush(Color.FromArgb(203, 213, 225));
+            g.DrawString(_preview, font, brush, new RectangleF(20, band - 8, Width - 40, Height - band + 4));
         }
 
         if (_state is AppState.Recording or AppState.Listening)
@@ -118,8 +162,8 @@ internal sealed class RecordingOverlay : Form
             var x0 = Width - 18 - _levels.Length * 4;
             for (var i = 0; i < _levels.Length; i++)
             {
-                var h = 3 + _levels[i] * (Height - 22);
-                g.FillRectangle(bar, x0 + i * 4, Height / 2f - h / 2, 2.5f, h);
+                var h = 3 + _levels[i] * (band - 22);
+                g.FillRectangle(bar, x0 + i * 4, band / 2f - h / 2, 2.5f, h);
             }
         }
     }

@@ -20,7 +20,7 @@ internal static class ScreenshotRenderer
             window.Location = new Point(0, 0);
             window.Show();
 
-            foreach (var page in new[] { "home", "hotkeys", "engines", "npu", "open", "history" })
+            foreach (var page in new[] { "home", "hotkeys", "engines", "styles", "npu", "open", "general", "history" })
             {
                 window.Navigate(page);
                 Pump();
@@ -89,6 +89,10 @@ internal static class ScreenshotRenderer
         public IReadOnlyList<HistoryEntry> History => _history;
 
         public IReadOnlyList<string> HotkeyErrors => [];
+
+        public string? UpdateInfo => null;
+
+        public string? UpdateUrl => null;
 
         public string NpuStatus => "Modell: whisper_small (Snapdragon X2 Elite)\nStatus: geladen, Zero-Copy aktiv\nOrdner: %LOCALAPPDATA%\\TalkDrop\\models\\npu";
 

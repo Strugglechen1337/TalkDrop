@@ -114,7 +114,8 @@ internal sealed class HotkeyBox : TextBox
         ReadOnly = true;
         Width = 240;
         Font = Theme.BodyBold;
-        BackColor = Color.White;
+        BackColor = Theme.Input;
+        ForeColor = Theme.Text;
         BorderStyle = BorderStyle.FixedSingle;
         Cursor = Cursors.Hand;
         TextAlign = HorizontalAlignment.Center;
@@ -147,7 +148,7 @@ internal sealed class HotkeyBox : TextBox
     protected override void OnLostFocus(EventArgs e)
     {
         base.OnLostFocus(e);
-        BackColor = Color.White;
+        BackColor = Theme.Input;
         Value = _value;
         CaptureStateChanged?.Invoke(false);
     }

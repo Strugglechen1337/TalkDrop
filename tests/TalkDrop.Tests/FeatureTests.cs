@@ -1,0 +1,93 @@
+using TalkDrop.App;
+using TalkDrop.Core.Text;
+using TalkDrop.Engines.Npu;
+using TalkDrop.Engines.Vad;
+
+namespace TalkDrop.Tests;
+
+public class VoiceCommandTests
+{
+    [Theory]
+    [InlineData("Hallo Team, neuer Absatz, der Server läuft wieder.", "Hallo Team\n\nDer Server läuft wieder.")]
+    [InlineData("Erste Zeile. Neue Zeile. zweite Zeile", "Erste Zeile\nZweite Zeile")]
+    [InlineData("Offene Punkte: Aufzählungspunkt VDA neu starten Aufzählungspunkt Logs prüfen", "Offene Punkte:\n- VDA neu starten\n- Logs prüfen")]
+    [InlineData("Der Punkt ist wichtig.", "Der Punkt ist wichtig.")]
+    public void Structure(string input, string expected) =>
+        Assert.Equal(expected, VoiceCommands.Apply(input, structure: true, spokenPunctuation: false));
+
+    [Fact]
+    public void SpokenPunctuation_WhenEnabled()
+    {
+        Assert.Equal("Hallo, wie geht's?", VoiceCommands.Apply("Hallo Komma wie geht's Fragezeichen", structure: true, spokenPunctuation: true));
+    }
+
+    [Fact]
+    public void Disabled_LeavesTextAlone()
+    {
+        const string text = "Hallo neue Zeile Welt";
+        Assert.Equal(text, VoiceCommands.Apply(text, structure: false, spokenPunctuation: false));
+    }
+}
+
+public class WhisperV3Tests
+{
+    [Fact]
+    public void SpecialTokens_V2()
+    {
+        var t = WhisperTokenizer.SpecialTokens.ForVocabulary(51865);
+        Assert.Equal(50358, t.Translate);
+        Assert.Equal(50359, t.Transcribe);
+        Assert.Equal(50361, t.StartOfPrev);
+        Assert.Equal(50363, t.NoTimestamps);
+        Assert.Equal(50261, t.Language("de"));
+    }
+
+    // Whisper large-v3 adds "yue" as 100th language; specials shift by one.
+    [Fact]
+    public void SpecialTokens_V3()
+    {
+        var t = WhisperTokenizer.SpecialTokens.ForVocabulary(51866);
+        Assert.Equal(50359, t.Translate);
+        Assert.Equal(50360, t.Transcribe);
+        Assert.Equal(50362, t.StartOfPrev);
+        Assert.Equal(50364, t.NoTimestamps);
+        Assert.Equal(50358, t.Language("yue"));
+    }
+
+    [Fact]
+    public void Mel128_HasExpectedShape()
+    {
+        var mel = LogMelSpectrogram.Compute(new float[16000], 128);
+        Assert.Equal(128 * 3000, mel.Length);
+    }
+}
+
+public class SileroVadTests
+{
+    [Fact]
+    public void Silence_HasLowSpeechProbability()
+    {
+        using var vad = SileroVad.TryCreate();
+        Assert.NotNull(vad);
+        var frame = new float[512];
+        var p = 0f;
+        for (var i = 0; i < 10; i++)
+        {
+            p = vad!.Process(frame);
+        }
+
+        Assert.InRange(p, 0f, 0.3f);
+    }
+}
+
+public class UpdateCheckerTests
+{
+    [Theory]
+    [InlineData("v0.3.0", "0.2.0", true)]
+    [InlineData("v0.2.0", "0.2.0", false)]
+    [InlineData("0.1.9", "0.2.0", false)]
+    [InlineData("v1.0.0-beta", "0.9.5", true)]
+    [InlineData("nonsense", "0.2.0", false)]
+    public void IsNewer(string tag, string current, bool expected) =>
+        Assert.Equal(expected, UpdateChecker.IsNewer(tag, current));
+}

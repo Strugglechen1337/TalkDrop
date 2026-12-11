@@ -1,18 +1,65 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using TalkDrop.Core;
+using TalkDrop.Core.Config;
 
 namespace TalkDrop.App;
 
 /// <summary>
-/// Pastes text into the foreground window: back up clipboard text, set transcript, send Ctrl+V, restore.
-/// Must run on the STA UI thread. Cannot paste into elevated windows (UIPI).
+/// Puts text into the foreground window, either by pasting (clipboard + Ctrl+V, clipboard restored)
+/// or by typing it as Unicode key events. Typing needs no clipboard, so it also works in Citrix/RDP
+/// sessions where clipboard redirection is disabled. Must run on the STA UI thread.
+/// Cannot reach elevated windows (UIPI).
 /// </summary>
 internal static class TextInserter
 {
-    public static async Task InsertAsync(string text)
+    public static async Task InsertAsync(string text, InsertSettings settings)
     {
         await WaitForModifiersReleasedAsync(TimeSpan.FromSeconds(3));
 
+        var app = ForegroundProcessName();
+        var type = settings.Mode switch
+        {
+            InsertModes.Type => true,
+            InsertModes.Paste => false,
+            _ => app is not null && settings.TypeInApps.Any(a => string.Equals(a, app, StringComparison.OrdinalIgnoreCase)),
+        };
+
+        Log.Info($"Insert {text.Length} chars into '{app ?? "?"}' via {(type ? "typing" : "paste")}");
+        if (type)
+        {
+            await TypeAsync(text, settings.TypedNewline == "enter");
+        }
+        else
+        {
+            await PasteAsync(text);
+        }
+    }
+
+    public static string? ForegroundProcessName()
+    {
+        try
+        {
+            var hwnd = GetForegroundWindow();
+            if (hwnd == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            GetWindowThreadProcessId(hwnd, out var pid);
+            using var process = Process.GetProcessById((int)pid);
+            return process.ProcessName;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- paste
+
+    private static async Task PasteAsync(string text)
+    {
         string? previous = null;
         try
         {
@@ -26,13 +73,13 @@ internal static class TextInserter
             Log.Warn($"Clipboard read failed: {ex.Message}");
         }
 
-        if (!await TrySetTextAsync(text))
+        if (!await TrySetTextAsync(text.Replace("\r\n", "\n").Replace("\n", "\r\n")))
         {
             throw new InvalidOperationException("Zwischenablage ist blockiert, Text konnte nicht eingefügt werden.");
         }
 
         await Task.Delay(60);
-        SendCtrlV();
+        Send(Key(VkControl, false), Key(VkV, false), Key(VkV, true), Key(VkControl, true));
         await Task.Delay(300);
 
         // If the clipboard held non-text (e.g. an image), the transcript stays there as a fallback.
@@ -60,6 +107,61 @@ internal static class TextInserter
         return false;
     }
 
+    // ---------------------------------------------------------------- typing
+
+    private static async Task TypeAsync(string text, bool plainEnter)
+    {
+        var batch = new List<Input>(64);
+        foreach (var c in text.Replace("\r\n", "\n"))
+        {
+            if (c == '\r')
+            {
+                continue;
+            }
+
+            if (c == '\n')
+            {
+                // Shift+Enter is a line break in chats (Teams, Slack) instead of "send".
+                if (!plainEnter)
+                {
+                    batch.Add(Key(VkShift, false));
+                }
+
+                batch.Add(Key(VkReturn, false));
+                batch.Add(Key(VkReturn, true));
+                if (!plainEnter)
+                {
+                    batch.Add(Key(VkShift, true));
+                }
+            }
+            else if (c == '\t')
+            {
+                batch.Add(Key(VkTab, false));
+                batch.Add(Key(VkTab, true));
+            }
+            else
+            {
+                batch.Add(Unicode(c, false));
+                batch.Add(Unicode(c, true));
+            }
+
+            // Small batches with pauses: remote sessions drop keys if flooded.
+            if (batch.Count >= 40)
+            {
+                Send(batch.ToArray());
+                batch.Clear();
+                await Task.Delay(8);
+            }
+        }
+
+        if (batch.Count > 0)
+        {
+            Send(batch.ToArray());
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
     private static async Task WaitForModifiersReleasedAsync(TimeSpan timeout)
     {
         var until = DateTime.UtcNow + timeout;
@@ -70,19 +172,12 @@ internal static class TextInserter
     }
 
     private static bool AnyModifierDown() =>
-        IsDown(0x10) || IsDown(0x11) || IsDown(0x12) || IsDown(0x5B) || IsDown(0x5C);
+        IsDown(VkShift) || IsDown(VkControl) || IsDown(0x12) || IsDown(0x5B) || IsDown(0x5C);
 
     private static bool IsDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
-    private static void SendCtrlV()
+    private static void Send(params Input[] inputs)
     {
-        var inputs = new[]
-        {
-            Key(VkControl, keyUp: false),
-            Key(VkV, keyUp: false),
-            Key(VkV, keyUp: true),
-            Key(VkControl, keyUp: true),
-        };
         var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
         if (sent != inputs.Length)
         {
@@ -96,11 +191,21 @@ internal static class TextInserter
         u = new InputUnion { ki = new KeybdInput { wVk = vk, dwFlags = keyUp ? KeyeventfKeyup : 0 } },
     };
 
+    private static Input Unicode(char c, bool keyUp) => new()
+    {
+        type = InputKeyboard,
+        u = new InputUnion { ki = new KeybdInput { wScan = c, dwFlags = KeyeventfUnicode | (keyUp ? KeyeventfKeyup : 0) } },
+    };
+
     // ---- user32 interop ----
 
     private const uint InputKeyboard = 1;
     private const uint KeyeventfKeyup = 0x0002;
+    private const uint KeyeventfUnicode = 0x0004;
+    private const ushort VkShift = 0x10;
     private const ushort VkControl = 0x11;
+    private const ushort VkReturn = 0x0D;
+    private const ushort VkTab = 0x09;
     private const ushort VkV = 0x56;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -143,4 +248,10 @@ internal static class TextInserter
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 }
