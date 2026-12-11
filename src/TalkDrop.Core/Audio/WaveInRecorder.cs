@@ -31,6 +31,57 @@ public sealed class WaveInRecorder : IDisposable
     /// <summary>RMS level (0..1) of the most recent audio block, for level meters.</summary>
     public float Level => _running ? _level : 0f;
 
+    /// <summary>Microphone name (empty = Windows default). Applied on the next <see cref="Start"/>.</summary>
+    public string DeviceName { get; set; } = string.Empty;
+
+    /// <summary>Names of all capture devices Windows reports (names are truncated to 31 chars by waveIn).</summary>
+    public static List<string> ListDevices()
+    {
+        var result = new List<string>();
+        var count = waveInGetNumDevs();
+        for (uint i = 0; i < count; i++)
+        {
+            if (waveInGetDevCaps((UIntPtr)i, out var caps, (uint)Marshal.SizeOf<WaveInCaps>()) == 0)
+            {
+                result.Add(caps.szPname);
+            }
+        }
+
+        return result;
+    }
+
+    private uint ResolveDevice()
+    {
+        if (string.IsNullOrWhiteSpace(DeviceName))
+        {
+            return WaveMapper;
+        }
+
+        var devices = ListDevices();
+        var index = devices.FindIndex(d => string.Equals(d, DeviceName, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            index = devices.FindIndex(d => DeviceName.StartsWith(d, StringComparison.OrdinalIgnoreCase) || d.StartsWith(DeviceName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (index < 0)
+        {
+            Log.Warn($"Microphone '{DeviceName}' not found, using default.");
+            return WaveMapper;
+        }
+
+        return (uint)index;
+    }
+
+    /// <summary>Copy of everything recorded so far without consuming it (live preview).</summary>
+    public byte[] PeekPcm()
+    {
+        lock (_pcmLock)
+        {
+            return _pcm.ToArray();
+        }
+    }
+
     /// <summary>Audio recorded since the start or the last drain (16 kHz mono PCM16). Used by the open mode.</summary>
     public byte[] DrainPcm()
     {
@@ -62,7 +113,7 @@ public sealed class WaveInRecorder : IDisposable
                 cbSize = 0,
             };
 
-            Check(waveInOpen(out _handle, WaveMapper, ref format, IntPtr.Zero, IntPtr.Zero, CallbackNull), "waveInOpen");
+            Check(waveInOpen(out _handle, ResolveDevice(), ref format, IntPtr.Zero, IntPtr.Zero, CallbackNull), "waveInOpen");
 
             lock (_pcmLock)
             {
@@ -240,6 +291,25 @@ public sealed class WaveInRecorder : IDisposable
         public IntPtr lpNext;
         public IntPtr reserved;
     }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WaveInCaps
+    {
+        public ushort wMid;
+        public ushort wPid;
+        public uint vDriverVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szPname;
+        public uint dwFormats;
+        public ushort wChannels;
+        public ushort wReserved1;
+    }
+
+    [DllImport("winmm.dll")]
+    private static extern uint waveInGetNumDevs();
+
+    [DllImport("winmm.dll", CharSet = CharSet.Unicode, EntryPoint = "waveInGetDevCapsW")]
+    private static extern int waveInGetDevCaps(UIntPtr uDeviceId, out WaveInCaps pwic, uint cbwic);
 
     [DllImport("winmm.dll")]
     private static extern int waveInOpen(out IntPtr phwi, uint uDeviceId, ref WaveFormatEx pwfx, IntPtr dwCallback, IntPtr dwInstance, uint fdwOpen);

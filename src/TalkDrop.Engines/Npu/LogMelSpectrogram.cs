@@ -22,12 +22,14 @@ public static class LogMelSpectrogram
     private const int NFreq = NFft / 2 + 1;
     private const int Pad = NFft / 2;
 
-    private static readonly Lazy<Tables> Shared = new(Tables.Build);
+    private static readonly Lazy<Tables> Shared80 = new(() => Tables.Build(80));
+    private static readonly Lazy<Tables> Shared128 = new(() => Tables.Build(128));
 
-    /// <summary>Returns features in [mel, frame] row-major order, shape (80, 3000).</summary>
-    public static float[] Compute(ReadOnlySpan<float> audio)
+    /// <summary>Returns features in [mel, frame] row-major order, shape (nMels, 3000). nMels: 80 or 128 (large-v3).</summary>
+    public static float[] Compute(ReadOnlySpan<float> audio, int nMels = NMels)
     {
-        var tables = Shared.Value;
+        var tables = nMels == 128 ? Shared128.Value : Shared80.Value;
+        var bands = tables.Mels;
         var len = Math.Min(audio.Length, NSamples);
 
         var xp = new float[NSamples + 2 * Pad];
@@ -43,7 +45,7 @@ public static class LogMelSpectrogram
             ? NFrames - 1
             : Math.Min(NFrames - 1, (len + Pad) / Hop + 1);
 
-        var mel = new float[NMels * NFrames];
+        var mel = new float[bands * NFrames];
 
         Parallel.For(
             0,
@@ -56,7 +58,7 @@ public static class LogMelSpectrogram
             },
             _ => { });
 
-        var result = new float[NMels * NFrames];
+        var result = new float[bands * NFrames];
         var max = float.MinValue;
         for (var i = 0; i < mel.Length; i++)
         {
@@ -93,7 +95,7 @@ public static class LogMelSpectrogram
             power[k] = re * re + im * im;
         }
 
-        for (var m = 0; m < NMels; m++)
+        for (var m = 0; m < tables.Mels; m++)
         {
             var row = m * NFreq;
             var sum = 0f;
@@ -130,6 +132,7 @@ public static class LogMelSpectrogram
 
     private sealed class Tables
     {
+        public required int Mels { get; init; }
         public required float[] Cos { get; init; }
         public required float[] Sin { get; init; }
         public required float[] Window { get; init; }
@@ -137,7 +140,7 @@ public static class LogMelSpectrogram
         public required int[] FilterStart { get; init; }
         public required int[] FilterEnd { get; init; }
 
-        public static Tables Build()
+        public static Tables Build(int mels)
         {
             var cos = new float[NFreq * NFft];
             var sin = new float[NFreq * NFft];
@@ -158,10 +161,10 @@ public static class LogMelSpectrogram
                 window[n] = (float)(0.5 - 0.5 * Math.Cos(2.0 * Math.PI * n / NFft));
             }
 
-            var filters = LoadFilters();
-            var startIdx = new int[NMels];
-            var endIdx = new int[NMels];
-            for (var m = 0; m < NMels; m++)
+            var filters = LoadFilters(mels);
+            var startIdx = new int[mels];
+            var endIdx = new int[mels];
+            for (var m = 0; m < mels; m++)
             {
                 var s = 0;
                 var e = 0;
@@ -184,6 +187,7 @@ public static class LogMelSpectrogram
 
             return new Tables
             {
+                Mels = mels,
                 Cos = cos,
                 Sin = sin,
                 Window = window,
@@ -193,14 +197,14 @@ public static class LogMelSpectrogram
             };
         }
 
-        private static float[] LoadFilters()
+        private static float[] LoadFilters(int mels)
         {
-            using var stream = typeof(LogMelSpectrogram).Assembly.GetManifestResourceStream("TalkDrop.Engines.mel_filters_80.bin")
+            using var stream = typeof(LogMelSpectrogram).Assembly.GetManifestResourceStream($"TalkDrop.Engines.mel_filters_{mels}.bin")
                                ?? throw new InvalidOperationException("Embedded mel filters missing.");
             using var ms = new MemoryStream();
             stream.CopyTo(ms);
             var bytes = ms.ToArray();
-            if (bytes.Length != NMels * NFreq * sizeof(float))
+            if (bytes.Length != mels * NFreq * sizeof(float))
             {
                 throw new InvalidOperationException("Mel filter resource has unexpected size.");
             }

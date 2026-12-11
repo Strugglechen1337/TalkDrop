@@ -41,6 +41,8 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
     private readonly string[] _encoderOutputNames;
     private readonly bool _encoderWritesCrossDirectly;
     private readonly int _maxPositions;
+    private readonly int _melBands;
+    private readonly WhisperTokenizer.SpecialTokens _tokens;
 
     private readonly string[] _decoderInputNames;
     private readonly string[] _decoderOutputNames;
@@ -93,6 +95,8 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         // ---- encoder ----
         _encoderInput = encoder.InputMetadata.Keys.First();
         _encoderInputMeta = encoder.InputMetadata[_encoderInput];
+        var encShape = Shape(_encoderInputMeta);
+        _melBands = encShape.Length >= 2 && encShape[1] == 128 ? 128 : 80;
 
         // ---- decoder I/O names ----
         var inputs = decoder.InputMetadata.Keys.ToList();
@@ -141,6 +145,7 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         _selfA = selfInputs.Select(n => Allocate(decoder.InputMetadata[n])).ToArray();
         _selfB = selfInputs.Select(n => Allocate(decoder.InputMetadata[n])).ToArray();
         _logits = Allocate(decoder.OutputMetadata[logitsName], shared: false);
+        _tokens = WhisperTokenizer.SpecialTokens.ForVocabulary(Shape(decoder.OutputMetadata[logitsName]).Max());
         _logitsIsF16 = decoder.OutputMetadata[logitsName].ElementDataType == TensorElementType.Float16;
 
         var idsMeta = decoder.InputMetadata[inputIds];
@@ -234,6 +239,7 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
             sw.Restart();
             transcriber.WarmUp();
             Log.Info($"NPU model ready: load {loadMs} ms, warm-up {sw.ElapsedMilliseconds} ms, shared memory {transcriber.UsesSharedMemory}, " +
+                     $"mels {transcriber._melBands}, languages {transcriber._tokens.NumLanguages}, positions {transcriber._maxPositions}, " +
                      $"encoder->cross direct {transcriber._encoderWritesCrossDirectly}. {files.Encoder} | {files.Decoder}");
             return transcriber;
         }
@@ -289,6 +295,26 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         return new TranscriptionResult(string.Join(" ", texts), sw.Elapsed, Id);
     }
 
+    /// <summary>Fast preview of an in-progress recording (only the last 30 s, limited tokens). Returns null if the engine is busy.</summary>
+    public string? TryPreview(ReadOnlySpan<float> audio, string language, int maxTokens = 60)
+    {
+        if (!Monitor.TryEnter(_runLock))
+        {
+            return null;
+        }
+
+        try
+        {
+            var start = Math.Max(0, audio.Length - LogMelSpectrogram.NSamples);
+            var tokens = TranscribeChunk(audio[start..], BuildPrompt(language, []), maxTokens + 4, CancellationToken.None);
+            return _tokenizer.Decode(tokens).Trim();
+        }
+        finally
+        {
+            Monitor.Exit(_runLock);
+        }
+    }
+
     private void WarmUp()
     {
         lock (_runLock)
@@ -304,20 +330,20 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         if (_settings.UseVocabularyPrompt && vocabulary.Count > 0)
         {
             var words = _tokenizer.Encode(" " + string.Join(", ", vocabulary) + ".");
-            prompt.Add(WhisperTokenizer.StartOfPrev);
+            prompt.Add(_tokens.StartOfPrev);
             prompt.AddRange(words.Count > MaxPromptTokens ? words.GetRange(words.Count - MaxPromptTokens, MaxPromptTokens) : words);
         }
 
-        prompt.Add(WhisperTokenizer.StartOfTranscript);
-        prompt.Add(WhisperTokenizer.LanguageToken(language));
-        prompt.Add(WhisperTokenizer.Transcribe);
-        prompt.Add(WhisperTokenizer.NoTimestamps);
+        prompt.Add(_tokens.StartOfTranscript);
+        prompt.Add(_tokens.Language(language));
+        prompt.Add(_tokens.Transcribe);
+        prompt.Add(_tokens.NoTimestamps);
         return prompt;
     }
 
     private List<int> TranscribeChunk(ReadOnlySpan<float> audio, List<int> prompt, int maxSteps, CancellationToken ct)
     {
-        RunEncoder(LogMelSpectrogram.Compute(audio));
+        RunEncoder(LogMelSpectrogram.Compute(audio, _melBands));
 
         foreach (var value in _selfA)
         {

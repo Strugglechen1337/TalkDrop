@@ -27,7 +27,7 @@ public sealed class WhisperTokenizer
         "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw",
         "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu",
         "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl",
-        "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su",
+        "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su", "yue",
     ];
 
     private static readonly Regex PreTokenizer = new(
@@ -48,10 +48,46 @@ public sealed class WhisperTokenizer
 
     public static WhisperTokenizer Shared => SharedLazy.Value;
 
-    public static int LanguageToken(string? code)
+    /// <summary>Language token for Whisper v1/v2 vocabularies (99 languages).</summary>
+    public static int LanguageToken(string? code) => SpecialTokens.V2.Language(code);
+
+    /// <summary>
+    /// Special token ids. Whisper large-v3 / v3-turbo add a 100th language ("yue"), which shifts every
+    /// special token after the language block by one. The decoder's vocabulary size tells them apart.
+    /// </summary>
+    public sealed record SpecialTokens(int NumLanguages)
     {
-        var index = Array.IndexOf(Languages, (code ?? "de").Trim().ToLowerInvariant());
-        return FirstLanguage + (index >= 0 ? index : Array.IndexOf(Languages, "de"));
+        public static readonly SpecialTokens V2 = new(99);
+        public static readonly SpecialTokens V3 = new(100);
+
+        public static SpecialTokens ForVocabulary(long vocabularySize) => vocabularySize >= 51866 ? V3 : V2;
+
+        public int EndOfText => WhisperTokenizer.EndOfText;
+
+        public int StartOfTranscript => WhisperTokenizer.StartOfTranscript;
+
+        public int Translate => FirstLanguage + NumLanguages;
+
+        public int Transcribe => Translate + 1;
+
+        public int StartOfLm => Translate + 2;
+
+        public int StartOfPrev => Translate + 3;
+
+        public int NoSpeech => Translate + 4;
+
+        public int NoTimestamps => Translate + 5;
+
+        public int Language(string? code)
+        {
+            var index = Array.IndexOf(Languages, (code ?? "de").Trim().ToLowerInvariant());
+            if (index < 0 || index >= NumLanguages)
+            {
+                index = Array.IndexOf(Languages, "de");
+            }
+
+            return FirstLanguage + index;
+        }
     }
 
     public string Decode(IEnumerable<int> ids)

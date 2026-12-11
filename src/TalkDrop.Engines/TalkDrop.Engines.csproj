@@ -21,6 +21,9 @@
     <!-- From openai/whisper (MIT): tokenizer vocabulary and 80-bin mel filterbank -->
     <EmbeddedResource Include="Npu\Assets\multilingual.tiktoken" LogicalName="TalkDrop.Engines.multilingual.tiktoken" />
     <EmbeddedResource Include="Npu\Assets\mel_filters_80.bin" LogicalName="TalkDrop.Engines.mel_filters_80.bin" />
+    <EmbeddedResource Include="Npu\Assets\mel_filters_128.bin" LogicalName="TalkDrop.Engines.mel_filters_128.bin" />
+    <!-- Silero VAD v5 (MIT) -->
+    <EmbeddedResource Include="Vad\silero_vad.onnx" LogicalName="TalkDrop.Engines.silero_vad.onnx" />
   </ItemGroup>
 
 </Project>

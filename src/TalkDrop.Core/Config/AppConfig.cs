@@ -20,6 +20,13 @@ public sealed class AppConfig
     /// <summary>RMS threshold (0..1) below which audio counts as silence; recordings without speech are skipped.</summary>
     public float SilenceThreshold { get; set; } = 0.005f;
 
+    /// <summary>Microphone name as shown by Windows (empty = system default).</summary>
+    public string Microphone { get; set; } = string.Empty;
+
+    public InsertSettings Insert { get; set; } = new();
+
+    public VoiceCommandSettings VoiceCommands { get; set; } = new();
+
     /// <summary>ISO 639-1 language code.</summary>
     public string Language { get; set; } = "de";
 
@@ -81,6 +88,38 @@ public sealed class HotkeySettings
     public string CycleEngine { get; set; } = "Ctrl+Alt+E";
 
     public string ShowWindow { get; set; } = "Ctrl+Alt+T";
+
+    /// <summary>Cycles the dictation style (normal → ticket → mail → bullets → custom).</summary>
+    public string CycleStyle { get; set; } = "Ctrl+Alt+M";
+}
+
+public sealed class InsertSettings
+{
+    /// <summary>"auto" (type into remote sessions, paste elsewhere), "paste" or "type".</summary>
+    public string Mode { get; set; } = InsertModes.Auto;
+
+    /// <summary>Process names (without .exe) that get typed text in auto mode: Citrix, RDP, Hyper-V, VMware, AVD.</summary>
+    public List<string> TypeInApps { get; set; } =
+        ["wfica32", "CDViewer", "mstsc", "msrdc", "vmconnect", "vmware-view", "vmplayer", "vmware", "Windows365", "msrdcw"];
+
+    /// <summary>Newline when typing: "shift-enter" (safe in chats) or "enter".</summary>
+    public string TypedNewline { get; set; } = "shift-enter";
+}
+
+public static class InsertModes
+{
+    public const string Auto = "auto";
+    public const string Paste = "paste";
+    public const string Type = "type";
+}
+
+public sealed class VoiceCommandSettings
+{
+    /// <summary>"neue Zeile", "neuer Absatz", "Aufzählungspunkt" …</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Also convert spoken "Komma", "Punkt", "Fragezeichen" … (off: Whisper punctuates itself).</summary>
+    public bool SpokenPunctuation { get; set; }
 }
 
 public sealed class OpenModeSettings
@@ -98,6 +137,12 @@ public sealed class OpenModeSettings
 
     /// <summary>Automatically stop listening after this many minutes without speech (0 = never).</summary>
     public int AutoStopMinutes { get; set; } = 10;
+
+    /// <summary>Neural voice activity detection (Silero, CPU) instead of pure loudness – better in open offices.</summary>
+    public bool UseSileroVad { get; set; } = true;
+
+    /// <summary>Stop listening when Windows is locked.</summary>
+    public bool StopOnLock { get; set; } = true;
 }
 
 public sealed class UiSettings
@@ -110,22 +155,27 @@ public sealed class UiSettings
 
     /// <summary>Number of transcripts kept in memory (never written to disk).</summary>
     public int HistorySize { get; set; } = 20;
+
+    /// <summary>"auto" (follow Windows), "light" or "dark".</summary>
+    public string Theme { get; set; } = "auto";
+
+    /// <summary>Check GitHub for new releases at startup.</summary>
+    public bool CheckUpdates { get; set; } = true;
 }
 
 public sealed class NpuSettings
 {
-    /// <summary>Relative to the TalkDrop base dir, or absolute.</summary>
+    /// <summary>Relative to the TalkDrop base dir, or absolute. Each model variant gets a sub folder.</summary>
     public string ModelDir { get; set; } = "models/npu";
 
-    /// <summary>
-    /// Tried in order. Qualcomm AI Hub assets built with QAIRT 2.42 / ONNX Runtime 1.24.1,
-    /// matching the bundled Microsoft.ML.OnnxRuntime.QNN 1.24.x.
-    /// </summary>
-    public List<string> ModelUrls { get; set; } =
-    [
-        "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/whisper_small/releases/v0.48.0/whisper_small-precompiled_qnn_onnx-float-qualcomm_snapdragon_x2_elite.zip",
-        "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models/whisper_base/releases/v0.48.0/whisper_base-precompiled_qnn_onnx-float-qualcomm_snapdragon_x2_elite.zip",
-    ];
+    /// <summary>"base" (fastest), "small" (default), "turbo" (Whisper Large-V3-Turbo, best German).</summary>
+    public string ModelVariant { get; set; } = "small";
+
+    /// <summary>Optional download URL overrides; empty = built-in Qualcomm AI Hub URLs for the variant.</summary>
+    public List<string> ModelUrls { get; set; } = [];
+
+    /// <summary>Show a live transcript preview in the overlay while recording (NPU only).</summary>
+    public bool LivePreview { get; set; } = true;
 
     /// <summary>Feeds the vocabulary list as Whisper prompt (&lt;|startofprev|&gt;) to bias spellings.</summary>
     public bool UseVocabularyPrompt { get; set; } = true;
@@ -142,9 +192,43 @@ public sealed class NpuSettings
 
 public sealed class PostProcessSettings
 {
+    /// <summary>Kept for old configs; the active style decides.</summary>
     public bool Enabled { get; set; }
 
-    public string Style { get; set; } = "ticket";
+    /// <summary>"normal" (no rewrite), "ticket", "mail", "bullets", "custom".</summary>
+    public string Style { get; set; } = DictationStyles.Normal;
+
+    /// <summary>"openai" or "gemini" – uses the API key of that engine.</summary>
+    public string Provider { get; set; } = EngineIds.OpenAi;
+
+    public string OpenAiModel { get; set; } = "gpt-5-mini";
+
+    public string OpenAiEndpoint { get; set; } = "https://api.openai.com/v1/chat/completions";
+
+    public string GeminiModel { get; set; } = "gemini-flash-latest";
+
+    public string CustomPrompt { get; set; } =
+        "Formuliere den diktierten Text sauber und professionell auf Deutsch. Behalte alle Fakten bei, erfinde nichts.";
+}
+
+public static class DictationStyles
+{
+    public const string Normal = "normal";
+    public const string Ticket = "ticket";
+    public const string Mail = "mail";
+    public const string Bullets = "bullets";
+    public const string Custom = "custom";
+
+    public static readonly string[] All = [Normal, Ticket, Mail, Bullets, Custom];
+
+    public static string Label(string style) => style switch
+    {
+        Ticket => "Ticket-Eintrag",
+        Mail => "E-Mail",
+        Bullets => "Stichpunkte",
+        Custom => "Eigener Prompt",
+        _ => "Normal",
+    };
 }
 
 public static class RecordingModes

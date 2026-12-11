@@ -15,8 +15,30 @@ public static class NpuModelStore
 {
     public sealed record ModelFiles(string Encoder, string Decoder);
 
-    public static string ResolveDirectory(NpuSettings settings) =>
+    public sealed record Variant(string Id, string Label, string Size, string Description, string[] Urls);
+
+    private const string AssetBase = "https://qaihub-public-assets.s3.us-west-2.amazonaws.com/qai-hub-models/models";
+
+    // Release v0.48.0 was built with QAIRT 2.42 / ONNX Runtime 1.24.1 – the same QNN runtime we ship.
+    public static readonly Variant[] Variants =
+    [
+        new("base", "Whisper Base", "≈ 300 MB", "am schnellsten, für kurze Diktate",
+            [$"{AssetBase}/whisper_base/releases/v0.48.0/whisper_base-precompiled_qnn_onnx-float-qualcomm_snapdragon_x2_elite.zip"]),
+        new("small", "Whisper Small", "≈ 950 MB", "empfohlen – guter Kompromiss",
+            [$"{AssetBase}/whisper_small/releases/v0.48.0/whisper_small-precompiled_qnn_onnx-float-qualcomm_snapdragon_x2_elite.zip"]),
+        new("turbo", "Whisper Large-V3-Turbo", "≈ 1,6–3 GB", "beste Qualität für Deutsch und Fachbegriffe",
+            [$"{AssetBase}/whisper_large_v3_turbo/releases/v0.48.0/whisper_large_v3_turbo-precompiled_qnn_onnx-float-qualcomm_snapdragon_x2_elite.zip"]),
+    ];
+
+    public static Variant GetVariant(string? id) =>
+        Variants.FirstOrDefault(v => string.Equals(v.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Variants[1];
+
+    public static string ResolveRoot(NpuSettings settings) =>
         Path.IsPathRooted(settings.ModelDir) ? settings.ModelDir : Path.Combine(AppPaths.BaseDir, settings.ModelDir);
+
+    /// <summary>Folder of the selected model variant, e.g. %LOCALAPPDATA%\TalkDrop\models\npu\small.</summary>
+    public static string ResolveDirectory(NpuSettings settings) =>
+        Path.Combine(ResolveRoot(settings), GetVariant(settings.ModelVariant).Id);
 
     public static ModelFiles? Find(string directory)
     {
@@ -60,7 +82,8 @@ public static class NpuModelStore
         Directory.CreateDirectory(directory);
 
         var errors = new List<string>();
-        foreach (var url in settings.ModelUrls)
+        var urls = settings.ModelUrls.Count > 0 ? settings.ModelUrls.ToArray() : GetVariant(settings.ModelVariant).Urls;
+        foreach (var url in urls)
         {
             var part = Path.Combine(directory, "download.zip.part");
             try
