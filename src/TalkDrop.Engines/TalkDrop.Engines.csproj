@@ -8,7 +8,15 @@
     <ProjectReference Include="..\TalkDrop.Core\TalkDrop.Core.csproj" />
   </ItemGroup>
 
-  <!-- Phase 2: Whisper.net (check win-arm64 runtime) -->
-  <!-- Phase 3: Microsoft.ML.OnnxRuntime.QNN -->
+  <ItemGroup>
+    <!-- Bundles ONNX Runtime + QNN EP (QNN SDK 2.42, Hexagon v81 support) for win-arm64. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.QNN" Version="1.24.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- From openai/whisper (MIT): tokenizer vocabulary and 80-bin mel filterbank -->
+    <EmbeddedResource Include="Npu\Assets\multilingual.tiktoken" LogicalName="TalkDrop.Engines.multilingual.tiktoken" />
+    <EmbeddedResource Include="Npu\Assets\mel_filters_80.bin" LogicalName="TalkDrop.Engines.mel_filters_80.bin" />
+  </ItemGroup>
 
 </Project>

@@ -2,17 +2,13 @@
   "hotkey": "Ctrl+Alt+Space",
   "mode": "push-to-talk",
   "language": "de",
-  "engine": "openai",
+  "engine": "npu",
   "openai": {
     "model": "gpt-transcribe",
     "endpoint": "https://api.openai.com/v1/audio/transcriptions"
   },
   "gemini": {
     "model": "gemini-flash-latest"
-  },
-  "local": {
-    "model": "models/ggml-small-q5_1.bin",
-    "threads": 8
   },
   "vocabulary": [
     "Citrix",
@@ -28,5 +24,11 @@
     "style": "ticket"
   },
   "keepAudio": false,
-  "maxRecordingSeconds": 600
+  "maxRecordingSeconds": 600,
+  "npu": {
+    "modelDir": "models/npu",
+    "useVocabularyPrompt": true,
+    "performanceMode": "burst",
+    "preload": true
+  }
 }

@@ -29,7 +29,8 @@ dotnet publish (Join-Path $root 'src/TalkDrop.App/TalkDrop.App.csproj') `
     -r $Runtime `
     --self-contained true `
     -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:IncludeNativeLibrariesForSelfExtract=false `
+    -p:EnableCompressionInSingleFile=true `
     -o $out
 
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }

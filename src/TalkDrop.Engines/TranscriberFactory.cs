@@ -3,11 +3,42 @@ using TalkDrop.Core.Abstractions;
 using TalkDrop.Core.Config;
 using TalkDrop.Core.Net;
 using TalkDrop.Core.Security;
+using TalkDrop.Engines.Npu;
 
 namespace TalkDrop.Engines;
 
 public static class TranscriberFactory
 {
+    private static readonly object NpuSync = new();
+    private static QnnWhisperTranscriber? _npu;
+
+    /// <summary>Loads (once) and caches the NPU engine; loading the context binaries takes seconds.</summary>
+    public static QnnWhisperTranscriber GetNpu(NpuSettings settings)
+    {
+        var dir = NpuModelStore.ResolveDirectory(settings);
+        lock (NpuSync)
+        {
+            if (_npu is not null && string.Equals(_npu.ModelDirectory, dir, StringComparison.OrdinalIgnoreCase))
+            {
+                return _npu;
+            }
+
+            _npu?.Dispose();
+            _npu = null;
+            _npu = QnnWhisperTranscriber.Load(dir, settings);
+            return _npu;
+        }
+    }
+
+    public static void ReleaseNpu()
+    {
+        lock (NpuSync)
+        {
+            _npu?.Dispose();
+            _npu = null;
+        }
+    }
+
     public static ITranscriber Create(AppConfig config, ISecretProvider secrets)
     {
         switch (config.Engine.Trim().ToLowerInvariant())
@@ -16,10 +47,10 @@ public static class TranscriberFactory
                 return new OpenAiTranscriber(Http.Shared, config.OpenAi, RequireKey(secrets, EngineIds.OpenAi, "OpenAI"));
             case EngineIds.Gemini:
                 return new GeminiTranscriber(Http.Shared, config.Gemini, RequireKey(secrets, EngineIds.Gemini, "Gemini"));
-            case EngineIds.Local:
-                throw new TranscriptionException("Die lokale Engine (whisper.cpp) folgt in Phase 2. Bitte OpenAI oder Gemini wählen.");
             case EngineIds.Npu:
-                throw new TranscriptionException("Die NPU-Engine folgt in Phase 3.");
+                return GetNpu(config.Npu);
+            case EngineIds.Local:
+                throw new TranscriptionException("Die CPU-Engine (whisper.cpp) ist nicht umgesetzt. Bitte NPU, OpenAI oder Gemini wählen.");
             default:
                 throw new TranscriptionException($"Unbekannte Engine '{config.Engine}'.");
         }

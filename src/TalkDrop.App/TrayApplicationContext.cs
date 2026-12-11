@@ -6,6 +6,7 @@ using TalkDrop.Core.Audio;
 using TalkDrop.Core.Config;
 using TalkDrop.Core.Security;
 using TalkDrop.Engines;
+using TalkDrop.Engines.Npu;
 
 namespace TalkDrop.App;
 
@@ -24,17 +25,19 @@ internal sealed class TrayApplicationContext : ApplicationContext
     private readonly ToolStripMenuItem _statusItem = new() { Enabled = false };
     private readonly ToolStripMenuItem _engineMenu = new("Engine");
     private readonly ToolStripMenuItem _autostartItem = new("Mit Windows starten") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _downloadItem = new("NPU-Modell herunterladen");
 
     private AppConfig _config;
     private bool _busy;
     private SettingsForm? _settings;
+    private bool _npuLoading;
 
     public TrayApplicationContext()
     {
         Log.Cleanup();
         _config = ConfigStore.Load();
 
-        foreach (var id in new[] { EngineIds.OpenAi, EngineIds.Gemini, EngineIds.Local })
+        foreach (var id in new[] { EngineIds.Npu, EngineIds.OpenAi, EngineIds.Gemini })
         {
             var item = new ToolStripMenuItem(EngineLabel(id)) { Tag = id };
             item.Click += (_, _) => SwitchEngine(id);
@@ -43,11 +46,13 @@ internal sealed class TrayApplicationContext : ApplicationContext
 
         _autostartItem.Checked = Autostart.IsEnabled;
         _autostartItem.CheckedChanged += (_, _) => ToggleAutostart();
+        _downloadItem.Click += async (_, _) => await DownloadNpuModelAsync();
 
         var menu = new ContextMenuStrip();
         menu.Items.Add(_statusItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_engineMenu);
+        menu.Items.Add(_downloadItem);
         menu.Items.Add("Einstellungen …", null, (_, _) => ShowSettings());
         menu.Items.Add(_autostartItem);
         menu.Items.Add("Ordner öffnen", null, (_, _) => OpenFolder());
@@ -77,6 +82,90 @@ internal sealed class TrayApplicationContext : ApplicationContext
         if (_config.Engine is EngineIds.OpenAi or EngineIds.Gemini && !_secrets.Has(_config.Engine))
         {
             _tray.ShowBalloonTip(5000, "TalkDrop", "Noch kein API-Key hinterlegt. Doppelklick auf das Tray-Icon öffnet die Einstellungen.", ToolTipIcon.Info);
+        }
+
+        _ = PreloadNpuAsync();
+    }
+
+    // ---- NPU ----
+
+    private bool NpuModelPresent() => NpuModelStore.Find(NpuModelStore.ResolveDirectory(_config.Npu)) is not null;
+
+    private async Task PreloadNpuAsync()
+    {
+        if (_config.Engine != EngineIds.Npu || _npuLoading)
+        {
+            return;
+        }
+
+        if (!NpuModelPresent())
+        {
+            _tray.ShowBalloonTip(6000, "TalkDrop: NPU-Modell fehlt",
+                "Tray-Menü → „NPU-Modell herunterladen“ (einmalig ca. 1 GB) oder ZIP manuell nach " +
+                NpuModelStore.ResolveDirectory(_config.Npu) + " legen.", ToolTipIcon.Info);
+            return;
+        }
+
+        if (!_config.Npu.Preload)
+        {
+            return;
+        }
+
+        _npuLoading = true;
+        _busy = true;
+        SetState(TrayState.Transcribing, "TalkDrop – lädt NPU-Modell …");
+        try
+        {
+            var settings = _config.Npu;
+            await Task.Run(() => TranscriberFactory.GetNpu(settings));
+            SetState(TrayState.Ready);
+        }
+        catch (Exception ex)
+        {
+            ShowError("NPU-Modell konnte nicht geladen werden", ex);
+        }
+        finally
+        {
+            _busy = false;
+            _npuLoading = false;
+        }
+    }
+
+    private async Task DownloadNpuModelAsync()
+    {
+        if (_busy)
+        {
+            return;
+        }
+
+        _busy = true;
+        _downloadItem.Enabled = false;
+        SetState(TrayState.Transcribing, "TalkDrop – lade NPU-Modell …");
+        try
+        {
+            TranscriberFactory.ReleaseNpu();
+            var progress = new Progress<string>(text => SetState(TrayState.Transcribing, "TalkDrop – " + text));
+            await NpuModelStore.DownloadAsync(_config.Npu, progress, CancellationToken.None);
+            _tray.ShowBalloonTip(4000, "TalkDrop", "NPU-Modell installiert.", ToolTipIcon.Info);
+            SetState(TrayState.Ready);
+        }
+        catch (Exception ex)
+        {
+            ShowError("Download fehlgeschlagen", ex);
+        }
+        finally
+        {
+            _busy = false;
+            _downloadItem.Enabled = true;
+        }
+
+        if (_config.Engine != EngineIds.Npu)
+        {
+            SwitchEngine(EngineIds.Npu);
+        }
+        else
+        {
+            await PreloadNpuAsync();
         }
     }
 
@@ -218,6 +307,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _config.Engine = id;
         ConfigStore.Save(_config);
         ApplyConfig();
+        _ = PreloadNpuAsync();
     }
 
     private void ShowSettings()
@@ -234,6 +324,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
             if (_settings?.DialogResult == DialogResult.OK)
             {
                 ApplyConfig();
+                _ = PreloadNpuAsync();
             }
 
             _settings = null;
@@ -258,10 +349,10 @@ internal sealed class TrayApplicationContext : ApplicationContext
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.BaseDir}\"") { UseShellExecute = true });
     }
 
-    private void SetState(TrayState state)
+    private void SetState(TrayState state, string? overrideText = null)
     {
         _tray.Icon = TrayIcons.For(state);
-        var text = state switch
+        var text = overrideText ?? state switch
         {
             TrayState.Recording => "TalkDrop – nimmt auf …",
             TrayState.Transcribing => "TalkDrop – transkribiert …",
@@ -303,8 +394,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         EngineIds.OpenAi => "OpenAI (Cloud)",
         EngineIds.Gemini => "Gemini (Cloud)",
-        EngineIds.Local => "Lokal (Phase 2)",
-        EngineIds.Npu => "NPU (Phase 3)",
+        EngineIds.Npu => "NPU (lokal)",
+        EngineIds.Local => "CPU (lokal)",
         _ => id,
     };
 
@@ -314,6 +405,7 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _maxTimer.Stop();
         _hotkeys.Dispose();
         _recorder.Dispose();
+        TranscriberFactory.ReleaseNpu();
         _tray.Visible = false;
         _tray.Dispose();
         base.ExitThreadCore();

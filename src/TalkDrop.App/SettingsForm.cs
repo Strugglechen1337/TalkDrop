@@ -39,7 +39,7 @@ internal sealed class SettingsForm : Form
         Icon = TrayIcons.For(TrayState.Ready);
         TopMost = true;
 
-        _engine.Items.AddRange([EngineIds.OpenAi, EngineIds.Gemini, EngineIds.Local]);
+        _engine.Items.AddRange([EngineIds.Npu, EngineIds.OpenAi, EngineIds.Gemini]);
         _mode.Items.AddRange([RecordingModes.PushToTalk, RecordingModes.Toggle]);
 
         var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
@@ -58,7 +58,7 @@ internal sealed class SettingsForm : Form
         AddRow(grid, "Vokabular", _vocabulary);
         AddRow(grid, "", Hint("ein Begriff pro Zeile"));
         AddRow(grid, "Ablage", Hint(AppPaths.BaseDir + (AppPaths.IsPortable ? "  (Portable-Modus)" : string.Empty)));
-        AddRow(grid, "", Hint("Cloud-Engines senden Audio an OpenAI bzw. Google."));
+        AddRow(grid, "", Hint("npu = lokal auf dem Snapdragon (Audio bleibt auf dem Gerät). openai/gemini senden Audio in die Cloud."));
 
         var save = new Button { Text = "Speichern", DialogResult = DialogResult.None, AutoSize = true };
         var cancel = new Button { Text = "Abbrechen", DialogResult = DialogResult.Cancel, AutoSize = true };
