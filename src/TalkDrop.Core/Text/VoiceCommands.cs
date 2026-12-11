@@ -12,11 +12,11 @@ public static partial class VoiceCommands
 {
     private static readonly (Regex Pattern, string Replacement)[] Structure =
     [
-        (new Regex(@"[,.;:]?\s*\b(neuer|nächster) absatz\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n\n"),
-        (new Regex(@"[,.;:]?\s*\b(neue|nächste) zeile\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n"),
-        (new Regex(@"[,.;:]?\s*\b(aufzählungspunkt|spiegelstrich|neuer punkt in der liste)\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n- "),
-        (new Regex(@"[,.;:]?\s*\bnew (line)\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n"),
-        (new Regex(@"[,.;:]?\s*\bnew paragraph\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n\n"),
+        (new Regex(@"[,;]?\s*\b(neuer|nächster) absatz\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n\n"),
+        (new Regex(@"[,;]?\s*\b(neue|nächste) zeile\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n"),
+        (new Regex(@"[,;]?\s*\b(aufzählungspunkt|spiegelstrich|neuer punkt in der liste)\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n- "),
+        (new Regex(@"[,;]?\s*\bnew (line)\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n"),
+        (new Regex(@"[,;]?\s*\bnew paragraph\b[,.;:]?\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), "\n\n"),
     ];
 
     private static readonly (Regex Pattern, string Replacement)[] Punctuation =

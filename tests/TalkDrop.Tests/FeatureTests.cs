@@ -9,7 +9,7 @@ public class VoiceCommandTests
 {
     [Theory]
     [InlineData("Hallo Team, neuer Absatz, der Server läuft wieder.", "Hallo Team\n\nDer Server läuft wieder.")]
-    [InlineData("Erste Zeile. Neue Zeile. zweite Zeile", "Erste Zeile\nZweite Zeile")]
+    [InlineData("Erste Zeile. Neue Zeile. zweite Zeile", "Erste Zeile.\nZweite Zeile")]
     [InlineData("Offene Punkte: Aufzählungspunkt VDA neu starten Aufzählungspunkt Logs prüfen", "Offene Punkte:\n- VDA neu starten\n- Logs prüfen")]
     [InlineData("Der Punkt ist wichtig.", "Der Punkt ist wichtig.")]
     public void Structure(string input, string expected) =>
