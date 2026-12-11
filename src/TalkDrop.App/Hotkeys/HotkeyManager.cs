@@ -4,22 +4,36 @@ using System.Runtime.InteropServices;
 
 namespace TalkDrop.App.Hotkeys;
 
+internal enum HotkeyAction
+{
+    Dictate = 1,
+    OpenMode = 2,
+    Cancel = 3,
+    PasteLast = 4,
+    CycleEngine = 5,
+    ShowWindow = 6,
+}
+
 /// <summary>
-/// Global hotkey. Toggle mode uses RegisterHotKey (no hook, EDR-friendly).
+/// Global hotkeys. Regular actions use RegisterHotKey (no hook, EDR-friendly).
 /// Push-to-talk needs key-up events and therefore a low-level keyboard hook (user mode, no admin).
+/// The cancel key (e.g. Escape) is only registered while recording, so it is not stolen otherwise.
 /// Events are posted to the UI thread so the hook callback returns immediately.
 /// </summary>
 internal sealed class HotkeyManager : NativeWindow, IDisposable
 {
-    public event Action? Pressed;
-    public event Action? Released;
+    public event Action<HotkeyAction>? Pressed;
+    public event Action? DictateReleased;
 
-    private const int HotkeyId = 0x7A1D;
     private readonly SynchronizationContext _ui;
     private readonly LowLevelKeyboardProc _hookProc;
-    private HotkeyDefinition _definition;
+    private readonly Dictionary<HotkeyAction, HotkeyDefinition> _registered = new();
+    private readonly Dictionary<HotkeyAction, HotkeyDefinition> _wanted = new();
+    private HotkeyDefinition? _pushToTalk;
+    private HotkeyDefinition? _cancel;
+    private bool _cancelActive;
+    private bool _suspended;
     private IntPtr _hook = IntPtr.Zero;
-    private bool _registered;
     private bool _held;
 
     public HotkeyManager()
@@ -29,44 +43,131 @@ internal sealed class HotkeyManager : NativeWindow, IDisposable
         CreateHandle(new CreateParams { Caption = "TalkDrop.Hotkeys" });
     }
 
-    public void Apply(HotkeyDefinition definition, bool pushToTalk)
+    /// <summary>
+    /// Applies the full hotkey set. Returns human-readable errors (e.g. combination already taken).
+    /// </summary>
+    public List<string> Apply(IReadOnlyDictionary<HotkeyAction, HotkeyDefinition> actions, HotkeyDefinition? pushToTalk, HotkeyDefinition? cancel)
     {
-        Clear();
-        _definition = definition;
+        UnregisterAll();
+        _wanted.Clear();
+        foreach (var (action, definition) in actions)
+        {
+            _wanted[action] = definition;
+        }
 
-        if (pushToTalk)
+        _pushToTalk = pushToTalk;
+        _cancel = cancel;
+        return _suspended ? [] : RegisterAll();
+    }
+
+    /// <summary>Temporarily releases all hotkeys, e.g. while the user records a new combination.</summary>
+    public void Suspend(bool suspend)
+    {
+        if (suspend == _suspended)
+        {
+            return;
+        }
+
+        _suspended = suspend;
+        if (suspend)
+        {
+            UnregisterAll();
+        }
+        else
+        {
+            foreach (var error in RegisterAll())
+            {
+                TalkDrop.Core.Log.Warn(error);
+            }
+        }
+    }
+
+    /// <summary>Registers the cancel key only while something is running.</summary>
+    public void SetCancelActive(bool active)
+    {
+        if (active == _cancelActive)
+        {
+            return;
+        }
+
+        _cancelActive = active;
+        if (_suspended || _cancel is null)
+        {
+            return;
+        }
+
+        if (active)
+        {
+            TryRegister(HotkeyAction.Cancel, _cancel.Value, out _);
+        }
+        else
+        {
+            Unregister(HotkeyAction.Cancel);
+        }
+    }
+
+    private List<string> RegisterAll()
+    {
+        var errors = new List<string>();
+        foreach (var (action, definition) in _wanted)
+        {
+            if (!TryRegister(action, definition, out var error))
+            {
+                errors.Add(error);
+            }
+        }
+
+        if (_cancelActive && _cancel is not null)
+        {
+            TryRegister(HotkeyAction.Cancel, _cancel.Value, out _);
+        }
+
+        if (_pushToTalk is not null)
         {
             using var process = Process.GetCurrentProcess();
             using var module = process.MainModule;
             _hook = SetWindowsHookEx(WhKeyboardLl, _hookProc, GetModuleHandle(module?.ModuleName), 0);
             if (_hook == IntPtr.Zero)
             {
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Tastatur-Hook konnte nicht gesetzt werden.");
+                errors.Add($"Tastatur-Hook für Push-to-Talk konnte nicht gesetzt werden ({new Win32Exception(Marshal.GetLastWin32Error()).Message}).");
             }
         }
-        else
-        {
-            uint mods = ModNoRepeat;
-            if (definition.Ctrl) mods |= ModControl;
-            if (definition.Alt) mods |= ModAlt;
-            if (definition.Shift) mods |= ModShift;
-            if (definition.Win) mods |= ModWin;
-            if (!RegisterHotKey(Handle, HotkeyId, mods, (uint)definition.Key))
-            {
-                throw new Win32Exception(Marshal.GetLastWin32Error(),
-                    $"Hotkey {definition} ist bereits von einer anderen Anwendung belegt.");
-            }
 
-            _registered = true;
+        return errors;
+    }
+
+    private bool TryRegister(HotkeyAction action, HotkeyDefinition definition, out string error)
+    {
+        error = string.Empty;
+        uint mods = ModNoRepeat;
+        if (definition.Ctrl) mods |= ModControl;
+        if (definition.Alt) mods |= ModAlt;
+        if (definition.Shift) mods |= ModShift;
+        if (definition.Win) mods |= ModWin;
+
+        if (!RegisterHotKey(Handle, (int)action, mods, (uint)definition.Key))
+        {
+            error = $"{definition.ToDisplayString()} ist bereits von einer anderen Anwendung belegt.";
+            return false;
+        }
+
+        _registered[action] = definition;
+        return true;
+    }
+
+    private void Unregister(HotkeyAction action)
+    {
+        if (_registered.Remove(action))
+        {
+            UnregisterHotKey(Handle, (int)action);
         }
     }
 
-    private void Clear()
+    private void UnregisterAll()
     {
-        if (_registered)
+        foreach (var action in _registered.Keys.ToList())
         {
-            UnregisterHotKey(Handle, HotkeyId);
-            _registered = false;
+            Unregister(action);
         }
 
         if (_hook != IntPtr.Zero)
@@ -80,9 +181,10 @@ internal sealed class HotkeyManager : NativeWindow, IDisposable
 
     protected override void WndProc(ref Message m)
     {
-        if (m.Msg == WmHotkey && m.WParam.ToInt32() == HotkeyId)
+        if (m.Msg == WmHotkey)
         {
-            Pressed?.Invoke();
+            var action = (HotkeyAction)m.WParam.ToInt32();
+            Pressed?.Invoke(action);
             return;
         }
 
@@ -91,10 +193,10 @@ internal sealed class HotkeyManager : NativeWindow, IDisposable
 
     private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0)
+        if (nCode >= 0 && _pushToTalk is { } ptt)
         {
             var vk = Marshal.ReadInt32(lParam);
-            if (vk == (int)_definition.Key)
+            if (vk == (int)ptt.Key)
             {
                 var msg = wParam.ToInt32();
                 var down = msg is WmKeydown or WmSyskeydown;
@@ -107,17 +209,17 @@ internal sealed class HotkeyManager : NativeWindow, IDisposable
                         return (IntPtr)1; // swallow auto-repeat
                     }
 
-                    if (ModifiersMatch())
+                    if (ModifiersMatch(ptt))
                     {
                         _held = true;
-                        _ui.Post(_ => Pressed?.Invoke(), null);
+                        _ui.Post(_ => Pressed?.Invoke(HotkeyAction.Dictate), null);
                         return (IntPtr)1; // swallow so e.g. Space is not typed
                     }
                 }
                 else if (up && _held)
                 {
                     _held = false;
-                    _ui.Post(_ => Released?.Invoke(), null);
+                    _ui.Post(_ => DictateReleased?.Invoke(), null);
                     return (IntPtr)1;
                 }
             }
@@ -126,20 +228,20 @@ internal sealed class HotkeyManager : NativeWindow, IDisposable
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }
 
-    private bool ModifiersMatch()
+    private static bool ModifiersMatch(HotkeyDefinition definition)
     {
         var ctrl = IsDown(VkControl);
         var alt = IsDown(VkMenu);
         var shift = IsDown(VkShift);
         var win = IsDown(VkLwin) || IsDown(VkRwin);
-        return ctrl == _definition.Ctrl && alt == _definition.Alt && shift == _definition.Shift && win == _definition.Win;
+        return ctrl == definition.Ctrl && alt == definition.Alt && shift == definition.Shift && win == definition.Win;
     }
 
     private static bool IsDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
     public void Dispose()
     {
-        Clear();
+        UnregisterAll();
         DestroyHandle();
     }
 

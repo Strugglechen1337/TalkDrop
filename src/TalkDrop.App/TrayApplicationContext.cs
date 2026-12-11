@@ -1,179 +1,165 @@
 using System.Diagnostics;
+using System.Media;
 using TalkDrop.App.Hotkeys;
+using TalkDrop.App.Ui;
 using TalkDrop.Core;
 using TalkDrop.Core.Abstractions;
 using TalkDrop.Core.Audio;
 using TalkDrop.Core.Config;
 using TalkDrop.Core.Security;
+using TalkDrop.Core.Text;
 using TalkDrop.Engines;
 using TalkDrop.Engines.Npu;
 
 namespace TalkDrop.App;
 
 /// <summary>
-/// Tray shell and pipeline: hotkey → recorder → engine → inserter.
+/// The running app: tray icon, global hotkeys, recorder, hands-free mode and the transcription pipeline
+/// (record → trim silence → engine → clean → paste). Implements <see cref="IAppController"/> for the main window.
 /// </summary>
-internal sealed class TrayApplicationContext : ApplicationContext
+internal sealed class TrayApplicationContext : ApplicationContext, IAppController
 {
-    private static readonly TimeSpan MinDuration = TimeSpan.FromMilliseconds(400);
+    private static readonly TimeSpan MinDuration = TimeSpan.FromMilliseconds(300);
+    private static readonly string[] EngineOrder = [EngineIds.Npu, EngineIds.OpenAi, EngineIds.Gemini];
 
     private readonly NotifyIcon _tray;
     private readonly HotkeyManager _hotkeys = new();
     private readonly WaveInRecorder _recorder = new();
-    private readonly SecretStore _secrets = new(AppPaths.SecretsFile);
+    private readonly RecordingOverlay _overlay = new();
+    private readonly SemaphoreSlim _pipeline = new(1, 1);
     private readonly System.Windows.Forms.Timer _maxTimer = new();
+    private readonly System.Windows.Forms.Timer _openTimer = new() { Interval = 100 };
+    private readonly List<HistoryEntry> _history = new();
+    private readonly List<string> _hotkeyErrors = new();
+
     private readonly ToolStripMenuItem _statusItem = new() { Enabled = false };
+    private readonly ToolStripMenuItem _dictateItem = new("Diktat starten");
+    private readonly ToolStripMenuItem _openItem = new("Offener Modus");
     private readonly ToolStripMenuItem _engineMenu = new("Engine");
-    private readonly ToolStripMenuItem _autostartItem = new("Mit Windows starten") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _historyMenu = new("Verlauf");
     private readonly ToolStripMenuItem _downloadItem = new("NPU-Modell herunterladen");
 
-    private AppConfig _config;
-    private bool _busy;
-    private SettingsForm? _settings;
+    private CancellationTokenSource _cts = new();
+    private MainWindow? _window;
+    private SpeechSegmenter? _segmenter;
+    private DateTime _lastSpeech;
+    private DateTime _errorUntil;
+    private string _lastError = string.Empty;
+    private int _transcribing;
+    private int _openInserted;
+    private bool _openMode;
     private bool _npuLoading;
+    private bool _downloading;
 
     public TrayApplicationContext()
     {
         Log.Cleanup();
-        _config = ConfigStore.Load();
+        var firstRun = !File.Exists(AppPaths.ConfigFile);
+        Config = ConfigStore.Load();
+        Secrets = new SecretStore(AppPaths.SecretsFile);
 
-        foreach (var id in new[] { EngineIds.Npu, EngineIds.OpenAi, EngineIds.Gemini })
+        foreach (var id in EngineOrder)
         {
             var item = new ToolStripMenuItem(EngineLabel(id)) { Tag = id };
             item.Click += (_, _) => SwitchEngine(id);
             _engineMenu.DropDownItems.Add(item);
         }
 
-        _autostartItem.Checked = Autostart.IsEnabled;
-        _autostartItem.CheckedChanged += (_, _) => ToggleAutostart();
+        _dictateItem.Click += (_, _) => ToggleDictation();
+        _openItem.Click += (_, _) => ToggleOpenMode();
         _downloadItem.Click += async (_, _) => await DownloadNpuModelAsync();
 
-        var menu = new ContextMenuStrip();
+        var menu = new ContextMenuStrip { Font = Theme.Body };
         menu.Items.Add(_statusItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("TalkDrop öffnen", null, (_, _) => ShowMainWindow());
+        menu.Items.Add(_dictateItem);
+        menu.Items.Add(_openItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_engineMenu);
         menu.Items.Add(_downloadItem);
-        menu.Items.Add("Einstellungen …", null, (_, _) => ShowSettings());
-        menu.Items.Add(_autostartItem);
-        menu.Items.Add("Ordner öffnen", null, (_, _) => OpenFolder());
+        menu.Items.Add(_historyMenu);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Beenden", null, (_, _) => ExitThread());
+        menu.Opening += (_, _) => RebuildHistoryMenu();
 
-        _tray = new NotifyIcon
-        {
-            ContextMenuStrip = menu,
-            Visible = true,
-        };
-        _tray.DoubleClick += (_, _) => ShowSettings();
+        _tray = new NotifyIcon { ContextMenuStrip = menu, Visible = true, Icon = TrayIcons.For(TrayState.Ready), Text = "TalkDrop" };
+        _tray.DoubleClick += (_, _) => ShowMainWindow();
 
-        _hotkeys.Pressed += OnHotkeyPressed;
-        _hotkeys.Released += OnHotkeyReleased;
-
+        _hotkeys.Pressed += OnHotkey;
+        _hotkeys.DictateReleased += OnDictateReleased;
         _maxTimer.Tick += (_, _) =>
         {
             Log.Warn("Max recording length reached");
             StopAndTranscribe();
         };
+        _openTimer.Tick += (_, _) => OpenModeTick();
 
         ApplyConfig();
-        SetState(TrayState.Ready);
-        Log.Info($"Started. BaseDir={AppPaths.BaseDir} Portable={AppPaths.IsPortable} Arch={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
+        Log.Info($"Started {MainWindow.AppVersion}. BaseDir={AppPaths.BaseDir} Portable={AppPaths.IsPortable} Arch={System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
 
-        if (_config.Engine is EngineIds.OpenAi or EngineIds.Gemini && !_secrets.Has(_config.Engine))
+        if (firstRun)
         {
-            _tray.ShowBalloonTip(5000, "TalkDrop", "Noch kein API-Key hinterlegt. Doppelklick auf das Tray-Icon öffnet die Einstellungen.", ToolTipIcon.Info);
+            ShowMainWindow();
         }
-
-        _ = PreloadNpuAsync();
-    }
-
-    // ---- NPU ----
-
-    private bool NpuModelPresent() => NpuModelStore.Find(NpuModelStore.ResolveDirectory(_config.Npu)) is not null;
-
-    private async Task PreloadNpuAsync()
-    {
-        if (_config.Engine != EngineIds.Npu || _npuLoading)
+        else if (Config.Engine is EngineIds.OpenAi or EngineIds.Gemini && !Secrets.Has(Config.Engine))
         {
-            return;
-        }
-
-        if (!NpuModelPresent())
-        {
-            _tray.ShowBalloonTip(6000, "TalkDrop: NPU-Modell fehlt",
-                "Tray-Menü → „NPU-Modell herunterladen“ (einmalig ca. 1 GB) oder ZIP manuell nach " +
-                NpuModelStore.ResolveDirectory(_config.Npu) + " legen.", ToolTipIcon.Info);
-            return;
-        }
-
-        if (!_config.Npu.Preload)
-        {
-            return;
-        }
-
-        _npuLoading = true;
-        _busy = true;
-        SetState(TrayState.Transcribing, "TalkDrop – lädt NPU-Modell …");
-        try
-        {
-            var settings = _config.Npu;
-            await Task.Run(() => TranscriberFactory.GetNpu(settings));
-            SetState(TrayState.Ready);
-        }
-        catch (Exception ex)
-        {
-            ShowError("NPU-Modell konnte nicht geladen werden", ex);
-        }
-        finally
-        {
-            _busy = false;
-            _npuLoading = false;
+            _tray.ShowBalloonTip(5000, "TalkDrop", "Noch kein API-Key hinterlegt. Doppelklick auf das Tray-Icon öffnet TalkDrop.", ToolTipIcon.Info);
         }
     }
 
-    private async Task DownloadNpuModelAsync()
+    // ================================================================ IAppController
+
+    public AppConfig Config { get; }
+
+    public SecretStore Secrets { get; }
+
+    public AppState State { get; private set; } = AppState.Idle;
+
+    public string StatusText { get; private set; } = string.Empty;
+
+    public bool OpenModeActive => _openMode;
+
+    public IReadOnlyList<HistoryEntry> History => _history;
+
+    public IReadOnlyList<string> HotkeyErrors => _hotkeyErrors;
+
+    public event Action? Changed;
+
+    public string NpuStatus
     {
-        if (_busy)
+        get
         {
-            return;
-        }
+            var dir = NpuModelStore.ResolveDirectory(Config.Npu);
+            if (_downloading)
+            {
+                return "Modell wird heruntergeladen …";
+            }
 
-        _busy = true;
-        _downloadItem.Enabled = false;
-        SetState(TrayState.Transcribing, "TalkDrop – lade NPU-Modell …");
-        try
-        {
-            TranscriberFactory.ReleaseNpu();
-            var progress = new Progress<string>(text => SetState(TrayState.Transcribing, "TalkDrop – " + text));
-            await NpuModelStore.DownloadAsync(_config.Npu, progress, CancellationToken.None);
-            _tray.ShowBalloonTip(4000, "TalkDrop", "NPU-Modell installiert.", ToolTipIcon.Info);
-            SetState(TrayState.Ready);
-        }
-        catch (Exception ex)
-        {
-            ShowError("Download fehlgeschlagen", ex);
-        }
-        finally
-        {
-            _busy = false;
-            _downloadItem.Enabled = true;
-        }
+            var files = SafeFind(dir);
+            if (files is null)
+            {
+                return $"Kein Modell installiert.\nOrdner: {dir}";
+            }
 
-        if (_config.Engine != EngineIds.Npu)
-        {
-            SwitchEngine(EngineIds.Npu);
-        }
-        else
-        {
-            await PreloadNpuAsync();
+            var model = Path.GetFileName(Path.GetDirectoryName(files.Encoder)) ?? "whisper";
+            var loaded = TranscriberFactory.LoadedNpu;
+            var runtime = _npuLoading
+                ? "wird geladen …"
+                : loaded is null ? "nicht geladen (lädt beim ersten Diktat)" : $"geladen, Zero-Copy {(loaded.UsesSharedMemory ? "aktiv" : "aus")}";
+            return $"Modell: {model}\nStatus: {runtime}\nOrdner: {dir}";
         }
     }
 
-    // ---- pipeline ----
-
-    private void OnHotkeyPressed()
+    public void ToggleDictation()
     {
-        if (_config.Mode == RecordingModes.Toggle && _recorder.IsRecording)
+        if (_openMode)
+        {
+            StopOpenMode(flush: true);
+            return;
+        }
+
+        if (_recorder.IsRecording)
         {
             StopAndTranscribe();
         }
@@ -183,17 +169,196 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    private void OnHotkeyReleased()
+    public void ToggleOpenMode()
     {
-        if (_config.Mode == RecordingModes.PushToTalk && _recorder.IsRecording)
+        if (_openMode)
+        {
+            StopOpenMode(flush: true);
+        }
+        else
+        {
+            StartOpenMode();
+        }
+    }
+
+    public void ApplyConfig()
+    {
+        _hotkeyErrors.Clear();
+        var actions = new Dictionary<HotkeyAction, HotkeyDefinition>();
+        HotkeyDefinition? pushToTalk = null;
+
+        if (HotkeyDefinition.TryParse(Config.Hotkey, out var dictate, out var error))
+        {
+            if (Config.Mode == RecordingModes.Toggle)
+            {
+                actions[HotkeyAction.Dictate] = dictate;
+            }
+            else
+            {
+                pushToTalk = dictate;
+            }
+        }
+        else
+        {
+            _hotkeyErrors.Add($"Diktat-Hotkey ungültig: {error}");
+        }
+
+        AddOptional(actions, HotkeyAction.OpenMode, Config.Hotkeys.OpenMode);
+        AddOptional(actions, HotkeyAction.PasteLast, Config.Hotkeys.PasteLast);
+        AddOptional(actions, HotkeyAction.CycleEngine, Config.Hotkeys.CycleEngine);
+        AddOptional(actions, HotkeyAction.ShowWindow, Config.Hotkeys.ShowWindow);
+        HotkeyDefinition.TryParseOptional(Config.Hotkeys.Cancel, out var cancel, out _);
+
+        _hotkeyErrors.AddRange(_hotkeys.Apply(actions, pushToTalk, cancel));
+        foreach (var e in _hotkeyErrors)
+        {
+            Log.Warn(e);
+        }
+
+        foreach (ToolStripMenuItem item in _engineMenu.DropDownItems)
+        {
+            item.Checked = (string?)item.Tag == Config.Engine;
+        }
+
+        TrimHistory();
+        UpdateState();
+        _ = PreloadNpuAsync();
+    }
+
+    public async Task DownloadNpuModelAsync()
+    {
+        if (_downloading)
+        {
+            return;
+        }
+
+        _downloading = true;
+        _downloadItem.Enabled = false;
+        UpdateState();
+        try
+        {
+            TranscriberFactory.ReleaseNpu();
+            var progress = new Progress<string>(text =>
+            {
+                _tray.Text = Truncate("TalkDrop – " + text);
+                _window?.SetNpuProgress(text);
+            });
+            await NpuModelStore.DownloadAsync(Config.Npu, progress, CancellationToken.None);
+            _tray.ShowBalloonTip(4000, "TalkDrop", "NPU-Modell installiert.", ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            ShowError("Download fehlgeschlagen", ex);
+        }
+        finally
+        {
+            _downloading = false;
+            _downloadItem.Enabled = true;
+            UpdateState();
+        }
+
+        if (Config.Engine != EngineIds.Npu)
+        {
+            SwitchEngine(EngineIds.Npu);
+        }
+        else
+        {
+            await PreloadNpuAsync();
+        }
+    }
+
+    public void SuspendHotkeys(bool suspend) => _hotkeys.Suspend(suspend);
+
+    public void ClearHistory()
+    {
+        _history.Clear();
+        UpdateState();
+    }
+
+    public void OpenFolder(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Explorer failed: {ex.Message}");
+        }
+    }
+
+    // ================================================================ hotkeys
+
+    private void OnHotkey(HotkeyAction action)
+    {
+        switch (action)
+        {
+            case HotkeyAction.Dictate:
+                if (_openMode)
+                {
+                    StopOpenMode(flush: true);
+                }
+                else if (Config.Mode == RecordingModes.Toggle && _recorder.IsRecording)
+                {
+                    StopAndTranscribe();
+                }
+                else
+                {
+                    StartRecording();
+                }
+
+                break;
+            case HotkeyAction.OpenMode:
+                ToggleOpenMode();
+                break;
+            case HotkeyAction.Cancel:
+                CancelAll();
+                break;
+            case HotkeyAction.PasteLast:
+                if (_history.Count > 0)
+                {
+                    _ = InsertSafeAsync(_history[0].Text);
+                }
+
+                break;
+            case HotkeyAction.CycleEngine:
+                var next = EngineOrder[(Array.IndexOf(EngineOrder, Config.Engine) + 1) % EngineOrder.Length];
+                SwitchEngine(next);
+                _tray.ShowBalloonTip(1500, "TalkDrop", $"Engine: {EngineLabel(next)}", ToolTipIcon.None);
+                break;
+            case HotkeyAction.ShowWindow:
+                ShowMainWindow();
+                break;
+        }
+    }
+
+    private void OnDictateReleased()
+    {
+        if (Config.Mode == RecordingModes.PushToTalk && _recorder.IsRecording && !_openMode)
         {
             StopAndTranscribe();
         }
     }
 
+    private void AddOptional(Dictionary<HotkeyAction, HotkeyDefinition> actions, HotkeyAction action, string text)
+    {
+        if (!HotkeyDefinition.TryParseOptional(text, out var definition, out var error))
+        {
+            _hotkeyErrors.Add($"{action}: {error}");
+            return;
+        }
+
+        if (definition is not null)
+        {
+            actions[action] = definition.Value;
+        }
+    }
+
+    // ================================================================ dictation (push-to-talk / toggle)
+
     private void StartRecording()
     {
-        if (_busy || _recorder.IsRecording)
+        if (_recorder.IsRecording || _openMode)
         {
             return;
         }
@@ -201,9 +366,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
         try
         {
             _recorder.Start();
-            _maxTimer.Interval = Math.Max(5, _config.MaxRecordingSeconds) * 1000;
+            _maxTimer.Interval = Math.Max(5, Config.MaxRecordingSeconds) * 1000;
             _maxTimer.Start();
-            SetState(TrayState.Recording);
+            _hotkeys.SetCancelActive(true);
+            Beep(start: true);
+            UpdateState();
         }
         catch (Exception ex)
         {
@@ -211,9 +378,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
     }
 
-    private async void StopAndTranscribe()
+    private void StopAndTranscribe()
     {
-        if (!_recorder.IsRecording)
+        if (!_recorder.IsRecording || _openMode)
         {
             return;
         }
@@ -229,37 +396,211 @@ internal sealed class TrayApplicationContext : ApplicationContext
             ShowError("Aufnahme fehlgeschlagen", ex);
             return;
         }
+        finally
+        {
+            _hotkeys.SetCancelActive(_transcribing > 0);
+        }
 
+        Beep(start: false);
         if (recording.Duration < MinDuration)
         {
-            SetState(TrayState.Ready);
+            UpdateState();
             return;
         }
 
-        if (_config.KeepAudio)
+        var pcm = SpeechDetector.ToShorts(recording.Wav.AsSpan(44));
+        _ = TranscribeAndInsertAsync(pcm, fromOpenMode: false);
+    }
+
+    private void CancelAll()
+    {
+        Log.Info("Cancelled by user");
+        _maxTimer.Stop();
+        if (_openMode)
         {
-            File.WriteAllBytes(Path.Combine(AppPaths.BaseDir, "last.wav"), recording.Wav);
+            StopOpenMode(flush: false);
+        }
+        else if (_recorder.IsRecording)
+        {
+            _recorder.Stop();
         }
 
-        _busy = true;
-        SetState(TrayState.Transcribing);
+        _cts.Cancel();
+        _cts.Dispose();
+        _cts = new CancellationTokenSource();
+        _hotkeys.SetCancelActive(false);
+        UpdateState();
+    }
+
+    // ================================================================ hands-free ("open") mode
+
+    private void StartOpenMode()
+    {
+        if (_recorder.IsRecording)
+        {
+            return;
+        }
+
         try
         {
-            var engine = TranscriberFactory.Create(_config, _secrets);
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-            var result = await engine.TranscribeAsync(
-                new TranscriptionRequest(recording.Wav, _config.Language, _config.Vocabulary),
-                cts.Token);
+            var o = Config.OpenMode;
+            _segmenter = new SpeechSegmenter(o.SilenceMs, o.MinSpeechMs, o.MaxSegmentSeconds * 1000, Config.SilenceThreshold);
+            _recorder.Start();
+            _openMode = true;
+            _openInserted = 0;
+            _lastSpeech = DateTime.Now;
+            _openTimer.Start();
+            _hotkeys.SetCancelActive(true);
+            Beep(start: true);
+            Log.Info("Open mode started");
+            UpdateState();
+        }
+        catch (Exception ex)
+        {
+            _openMode = false;
+            ShowError("Offener Modus konnte nicht starten", ex);
+        }
+    }
 
-            var text = result.Text.Trim();
-            Log.Info($"Transcribed {recording.Duration.TotalSeconds:F1}s audio via {result.EngineId} in {result.Duration.TotalMilliseconds:F0} ms, {text.Length} chars");
+    private void StopOpenMode(bool flush)
+    {
+        if (!_openMode)
+        {
+            return;
+        }
 
-            if (text.Length > 0)
+        _openTimer.Stop();
+        _openMode = false;
+        try
+        {
+            var rest = _recorder.Stop();
+            if (flush && _segmenter is not null)
             {
-                await TextInserter.InsertAsync(text);
+                foreach (var segment in _segmenter.Feed(SpeechDetector.ToShorts(rest.Wav.AsSpan(44))))
+                {
+                    _ = TranscribeAndInsertAsync(segment, fromOpenMode: true);
+                }
+
+                if (_segmenter.Flush() is { } last)
+                {
+                    _ = TranscribeAndInsertAsync(last, fromOpenMode: true);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Stopping open mode failed", ex);
+        }
+
+        _segmenter = null;
+        _hotkeys.SetCancelActive(_transcribing > 0);
+        Beep(start: false);
+        Log.Info("Open mode stopped");
+        UpdateState();
+    }
+
+    private void OpenModeTick()
+    {
+        if (!_openMode || _segmenter is null)
+        {
+            return;
+        }
+
+        var pcm = _recorder.DrainPcm();
+        if (pcm.Length > 0)
+        {
+            foreach (var segment in _segmenter.Feed(SpeechDetector.ToShorts(pcm)))
+            {
+                _ = TranscribeAndInsertAsync(segment, fromOpenMode: true);
+            }
+        }
+
+        if (_segmenter.InSpeech)
+        {
+            _lastSpeech = DateTime.Now;
+        }
+
+        var autoStop = Config.OpenMode.AutoStopMinutes;
+        if (autoStop > 0 && DateTime.Now - _lastSpeech > TimeSpan.FromMinutes(autoStop))
+        {
+            StopOpenMode(flush: false);
+            _tray.ShowBalloonTip(3000, "TalkDrop", $"Offener Modus nach {autoStop} min ohne Sprache beendet.", ToolTipIcon.Info);
+        }
+    }
+
+    // ================================================================ pipeline
+
+    private async Task TranscribeAndInsertAsync(short[] pcm, bool fromOpenMode)
+    {
+        var speech = SpeechDetector.TrimSilence(pcm, Config.SilenceThreshold, out var peak);
+        if (speech.Length == 0)
+        {
+            Log.Info($"No speech detected (peak RMS {peak:F4}, threshold {Config.SilenceThreshold:F4}) - skipped");
+            UpdateState();
+            return;
+        }
+
+        var wav = WavWriter.FromPcm16(SpeechDetector.ToBytes(speech), WaveInRecorder.SampleRate, 1);
+        var audioSeconds = speech.Length / (double)WaveInRecorder.SampleRate;
+        if (Config.KeepAudio)
+        {
+            File.WriteAllBytes(Path.Combine(AppPaths.BaseDir, "last.wav"), wav);
+        }
+
+        var token = _cts.Token;
+        try
+        {
+            await _pipeline.WaitAsync(token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        _transcribing++;
+        _hotkeys.SetCancelActive(true);
+        UpdateState();
+        try
+        {
+            if (Config.Engine == EngineIds.Npu && TranscriberFactory.LoadedNpu is null)
+            {
+                _npuLoading = true;
+                UpdateState();
             }
 
-            SetState(TrayState.Ready);
+            var settings = Config;
+            var secrets = Secrets;
+            var engine = await Task.Run(() => TranscriberFactory.Create(settings, secrets), token);
+            _npuLoading = false;
+            UpdateState();
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(90));
+            var result = await engine.TranscribeAsync(new TranscriptionRequest(wav, Config.Language, Config.Vocabulary), timeout.Token);
+
+            var text = TranscriptCleaner.Clean(result.Text);
+            Log.Info($"Transcribed {audioSeconds:F1}s via {result.EngineId} in {result.Duration.TotalMilliseconds:F0} ms, {text.Length} chars");
+            if (text.Length == 0 || token.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (fromOpenMode && Config.OpenMode.AddSpace && _openInserted > 0)
+            {
+                text = " " + text;
+            }
+
+            await TextInserter.InsertAsync(text);
+            if (fromOpenMode)
+            {
+                _openInserted++;
+            }
+
+            AddHistory(new HistoryEntry(DateTime.Now, text.Trim(), EngineShort(result.EngineId), audioSeconds, result.Duration.TotalSeconds));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            Log.Info("Transcription cancelled");
         }
         catch (OperationCanceledException)
         {
@@ -271,131 +612,256 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
         finally
         {
-            _busy = false;
-        }
-    }
-
-    // ---- config / UI ----
-
-    private void ApplyConfig()
-    {
-        foreach (ToolStripMenuItem item in _engineMenu.DropDownItems)
-        {
-            item.Checked = (string?)item.Tag == _config.Engine;
-        }
-
-        if (!HotkeyDefinition.TryParse(_config.Hotkey, out var hotkey, out var error))
-        {
-            ShowError("Hotkey ungültig", new FormatException($"{_config.Hotkey}: {error}"));
-            return;
-        }
-
-        try
-        {
-            _hotkeys.Apply(hotkey, _config.Mode != RecordingModes.Toggle);
-        }
-        catch (Exception ex)
-        {
-            ShowError("Hotkey konnte nicht registriert werden", ex);
-        }
-
-        UpdateStatusText();
-    }
-
-    private void SwitchEngine(string id)
-    {
-        _config.Engine = id;
-        ConfigStore.Save(_config);
-        ApplyConfig();
-        _ = PreloadNpuAsync();
-    }
-
-    private void ShowSettings()
-    {
-        if (_settings is { IsDisposed: false })
-        {
-            _settings.Activate();
-            return;
-        }
-
-        _settings = new SettingsForm(_config, _secrets);
-        _settings.FormClosed += (_, _) =>
-        {
-            if (_settings?.DialogResult == DialogResult.OK)
+            _npuLoading = false;
+            _transcribing--;
+            _pipeline.Release();
+            if (_transcribing == 0 && !_recorder.IsRecording)
             {
-                ApplyConfig();
-                _ = PreloadNpuAsync();
+                _hotkeys.SetCancelActive(false);
             }
 
-            _settings = null;
-        };
-        _settings.Show();
+            UpdateState();
+        }
     }
 
-    private void ToggleAutostart()
+    private async Task InsertSafeAsync(string text)
     {
         try
         {
-            Autostart.Set(_autostartItem.Checked);
+            await TextInserter.InsertAsync(text);
         }
         catch (Exception ex)
         {
-            ShowError("Autostart konnte nicht gesetzt werden", ex);
+            ShowError("Einfügen fehlgeschlagen", ex);
         }
     }
 
-    private static void OpenFolder()
+    private async Task PreloadNpuAsync()
     {
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppPaths.BaseDir}\"") { UseShellExecute = true });
-    }
-
-    private void SetState(TrayState state, string? overrideText = null)
-    {
-        _tray.Icon = TrayIcons.For(state);
-        var text = overrideText ?? state switch
+        if (Config.Engine != EngineIds.Npu || _npuLoading || TranscriberFactory.LoadedNpu is not null || _downloading)
         {
-            TrayState.Recording => "TalkDrop – nimmt auf …",
-            TrayState.Transcribing => "TalkDrop – transkribiert …",
-            TrayState.Error => "TalkDrop – Fehler (siehe Log)",
-            _ => $"TalkDrop – bereit ({_config.Hotkey}, {EngineLabel(_config.Engine)})",
-        };
-        _tray.Text = text.Length > 63 ? text[..63] : text; // NotifyIcon limit
-    }
-
-    private void UpdateStatusText()
-    {
-        var mode = _config.Mode == RecordingModes.Toggle ? "Toggle" : "Halten";
-        _statusItem.Text = $"{_config.Hotkey} ({mode}) · {EngineLabel(_config.Engine)}";
-        if (!_recorder.IsRecording && !_busy)
-        {
-            SetState(TrayState.Ready);
+            return;
         }
+
+        if (SafeFind(NpuModelStore.ResolveDirectory(Config.Npu)) is null)
+        {
+            _tray.ShowBalloonTip(6000, "TalkDrop: NPU-Modell fehlt",
+                "TalkDrop öffnen → NPU → „Modell herunterladen“ (einmalig) oder ZIP manuell in den Modellordner legen.", ToolTipIcon.Info);
+            return;
+        }
+
+        if (!Config.Npu.Preload)
+        {
+            return;
+        }
+
+        _npuLoading = true;
+        UpdateState();
+        try
+        {
+            var settings = Config.Npu;
+            await Task.Run(() => TranscriberFactory.GetNpu(settings));
+        }
+        catch (Exception ex)
+        {
+            ShowError("NPU-Modell konnte nicht geladen werden", ex);
+        }
+        finally
+        {
+            _npuLoading = false;
+            UpdateState();
+        }
+    }
+
+    // ================================================================ UI state
+
+    private void UpdateState()
+    {
+        var engine = EngineLabel(Config.Engine);
+        var hotkey = DisplayHotkey(Config.Hotkey);
+        var mode = Config.Mode == RecordingModes.Toggle ? "drücken" : "halten";
+        string overlayText;
+        TrayState trayState;
+
+        if (_openMode)
+        {
+            State = AppState.Listening;
+            StatusText = $"Offener Modus aktiv – nach jeder Pause wird eingefügt. Beenden: {DisplayHotkey(Config.Hotkeys.OpenMode)} oder {DisplayHotkey(Config.Hotkeys.Cancel)}.";
+            overlayText = _transcribing > 0 ? "Hört zu · transkribiert …" : "Hört zu";
+            trayState = TrayState.Listening;
+        }
+        else if (_recorder.IsRecording)
+        {
+            State = AppState.Recording;
+            StatusText = $"Aufnahme läuft ({engine}).";
+            overlayText = "Aufnahme";
+            trayState = TrayState.Recording;
+        }
+        else if (_npuLoading)
+        {
+            State = AppState.Loading;
+            StatusText = "NPU-Modell wird geladen und aufgewärmt …";
+            overlayText = "Lädt NPU-Modell …";
+            trayState = TrayState.Transcribing;
+        }
+        else if (_transcribing > 0)
+        {
+            State = AppState.Transcribing;
+            StatusText = $"Transkribiert mit {engine} …";
+            overlayText = "Transkribiert …";
+            trayState = TrayState.Transcribing;
+        }
+        else if (DateTime.Now < _errorUntil)
+        {
+            State = AppState.Error;
+            StatusText = _lastError;
+            overlayText = string.Empty;
+            trayState = TrayState.Error;
+        }
+        else
+        {
+            State = AppState.Idle;
+            StatusText = $"Engine: {engine} · Diktat: {hotkey} ({mode}) · Offener Modus: {DisplayHotkey(Config.Hotkeys.OpenMode)}";
+            overlayText = string.Empty;
+            trayState = TrayState.Ready;
+        }
+
+        _tray.Icon = TrayIcons.For(trayState);
+        _tray.Text = Truncate(State == AppState.Idle ? $"TalkDrop – bereit ({hotkey})" : "TalkDrop – " + (overlayText.Length > 0 ? overlayText : StatusText));
+        _statusItem.Text = $"{hotkey} ({mode}) · {engine}";
+        _dictateItem.Text = _recorder.IsRecording && !_openMode ? "Diktat stoppen" : "Diktat starten";
+        _openItem.Checked = _openMode;
+
+        if (Config.Ui.Overlay)
+        {
+            _overlay.ShowState(State, overlayText, () => _recorder.Level);
+        }
+        else
+        {
+            _overlay.ShowState(AppState.Idle, string.Empty, null);
+        }
+
+        Changed?.Invoke();
     }
 
     private void ShowError(string title, Exception ex)
     {
         Log.Error(title, ex);
-        SetState(TrayState.Error);
+        _lastError = $"{title}: {ex.Message}";
+        _errorUntil = DateTime.Now.AddSeconds(5);
         _tray.ShowBalloonTip(6000, $"TalkDrop: {title}", ex.Message, ToolTipIcon.Error);
+        UpdateState();
 
-        var timer = new System.Windows.Forms.Timer { Interval = 4000 };
+        var timer = new System.Windows.Forms.Timer { Interval = 5200 };
         timer.Tick += (_, _) =>
         {
             timer.Dispose();
-            if (!_recorder.IsRecording && !_busy)
-            {
-                SetState(TrayState.Ready);
-            }
+            UpdateState();
         };
         timer.Start();
     }
 
-    private static string EngineLabel(string id) => id switch
+    private void ShowMainWindow()
     {
+        if (_window is null || _window.IsDisposed)
+        {
+            _window = new MainWindow(this);
+            _window.FormClosed += (_, _) => _window = null;
+        }
+
+        _window.Show();
+        if (_window.WindowState == FormWindowState.Minimized)
+        {
+            _window.WindowState = FormWindowState.Normal;
+        }
+
+        _window.Activate();
+    }
+
+    private void SwitchEngine(string id)
+    {
+        Config.Engine = id;
+        ConfigStore.Save(Config);
+        ApplyConfig();
+    }
+
+    private void AddHistory(HistoryEntry entry)
+    {
+        if (Config.Ui.HistorySize <= 0)
+        {
+            return;
+        }
+
+        _history.Insert(0, entry);
+        TrimHistory();
+    }
+
+    private void TrimHistory()
+    {
+        var max = Math.Max(0, Config.Ui.HistorySize);
+        if (_history.Count > max)
+        {
+            _history.RemoveRange(max, _history.Count - max);
+        }
+    }
+
+    private void RebuildHistoryMenu()
+    {
+        _historyMenu.DropDownItems.Clear();
+        if (_history.Count == 0)
+        {
+            _historyMenu.DropDownItems.Add(new ToolStripMenuItem("(leer)") { Enabled = false });
+            return;
+        }
+
+        foreach (var entry in _history.Take(10))
+        {
+            var text = entry.Text.Length > 60 ? entry.Text[..60] + " …" : entry.Text;
+            var item = new ToolStripMenuItem($"{entry.Time:HH:mm}  {text}") { ToolTipText = "Klicken = in Zwischenablage kopieren" };
+            item.Click += (_, _) => Clipboard.SetText(entry.Text);
+            _historyMenu.DropDownItems.Add(item);
+        }
+    }
+
+    private void Beep(bool start)
+    {
+        if (Config.Ui.Sounds)
+        {
+            (start ? SystemSounds.Asterisk : SystemSounds.Beep).Play();
+        }
+    }
+
+    private static NpuModelStore.ModelFiles? SafeFind(string dir)
+    {
+        try
+        {
+            return NpuModelStore.Find(dir);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Model lookup failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static string DisplayHotkey(string combo) =>
+        HotkeyDefinition.TryParse(combo, out var hk, out _) ? hk.ToDisplayString() : "–";
+
+    private static string Truncate(string text) => text.Length > 63 ? text[..63] : text;
+
+    internal static string EngineLabel(string id) => id switch
+    {
+        EngineIds.Npu => "NPU (lokal)",
         EngineIds.OpenAi => "OpenAI (Cloud)",
         EngineIds.Gemini => "Gemini (Cloud)",
-        EngineIds.Npu => "NPU (lokal)",
-        EngineIds.Local => "CPU (lokal)",
+        _ => id,
+    };
+
+    private static string EngineShort(string id) => id switch
+    {
+        EngineIds.Npu => "NPU",
+        EngineIds.OpenAi => "OpenAI",
+        EngineIds.Gemini => "Gemini",
         _ => id,
     };
 
@@ -403,8 +869,11 @@ internal sealed class TrayApplicationContext : ApplicationContext
     {
         Log.Info("Exiting");
         _maxTimer.Stop();
+        _openTimer.Stop();
         _hotkeys.Dispose();
         _recorder.Dispose();
+        _overlay.Dispose();
+        _window?.Close();
         TranscriberFactory.ReleaseNpu();
         _tray.Visible = false;
         _tray.Dispose();

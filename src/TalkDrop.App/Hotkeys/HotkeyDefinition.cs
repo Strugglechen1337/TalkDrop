@@ -43,7 +43,20 @@ internal readonly record struct HotkeyDefinition(bool Ctrl, bool Alt, bool Shift
                         return false;
                     }
 
-                    var name = raw.Length == 1 && char.IsDigit(raw[0]) ? "D" + raw : raw;
+                    var name = raw.ToLowerInvariant() switch
+                    {
+                        "esc" => "Escape",
+                        "leertaste" => "Space",
+                        "eingabe" or "enter" => "Return",
+                        "entf" => "Delete",
+                        "einfg" => "Insert",
+                        "pos1" => "Home",
+                        "ende" => "End",
+                        "bildauf" => "PageUp",
+                        "bildab" => "PageDown",
+                        _ when raw.Length == 1 && char.IsDigit(raw[0]) => "D" + raw,
+                        _ => raw,
+                    };
                     if (!Enum.TryParse<Keys>(name, ignoreCase: true, out var parsed) || IsModifierKey(parsed))
                     {
                         error = $"Unbekannte Taste '{raw}'.";
@@ -68,6 +81,52 @@ internal readonly record struct HotkeyDefinition(bool Ctrl, bool Alt, bool Shift
     private static bool IsModifierKey(Keys k) => k is Keys.ControlKey or Keys.LControlKey or Keys.RControlKey
         or Keys.ShiftKey or Keys.LShiftKey or Keys.RShiftKey or Keys.Menu or Keys.LMenu or Keys.RMenu
         or Keys.LWin or Keys.RWin or Keys.Control or Keys.Shift or Keys.Alt;
+
+    /// <summary>Parses optional hotkeys: empty means "disabled" (returns true with null).</summary>
+    public static bool TryParseOptional(string? text, out HotkeyDefinition? hotkey, out string error)
+    {
+        hotkey = null;
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+
+        if (TryParse(text, out var parsed, out error))
+        {
+            hotkey = parsed;
+            return true;
+        }
+
+        return false;
+    }
+
+    public static string KeyDisplayName(Keys key) => key switch
+    {
+        Keys.Space => "Leertaste",
+        Keys.Escape => "Esc",
+        Keys.Return => "Enter",
+        Keys.Delete => "Entf",
+        Keys.Insert => "Einfg",
+        Keys.Home => "Pos1",
+        Keys.End => "Ende",
+        Keys.PageUp => "Bild↑",
+        Keys.PageDown => "Bild↓",
+        >= Keys.D0 and <= Keys.D9 => ((int)key - (int)Keys.D0).ToString(),
+        _ => key.ToString(),
+    };
+
+    /// <summary>German display form, e.g. "Strg + Alt + Leertaste".</summary>
+    public string ToDisplayString()
+    {
+        var parts = new List<string>();
+        if (Ctrl) parts.Add("Strg");
+        if (Alt) parts.Add("Alt");
+        if (Shift) parts.Add("Umschalt");
+        if (Win) parts.Add("Win");
+        parts.Add(KeyDisplayName(Key));
+        return string.Join(" + ", parts);
+    }
 
     public override string ToString()
     {

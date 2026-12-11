@@ -30,6 +30,17 @@ public static class TranscriberFactory
         }
     }
 
+    public static QnnWhisperTranscriber? LoadedNpu
+    {
+        get
+        {
+            lock (NpuSync)
+            {
+                return _npu;
+            }
+        }
+    }
+
     public static void ReleaseNpu()
     {
         lock (NpuSync)

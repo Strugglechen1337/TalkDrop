@@ -1,0 +1,52 @@
+using TalkDrop.Core.Config;
+using TalkDrop.Core.Security;
+
+namespace TalkDrop.App;
+
+internal enum AppState
+{
+    Idle,
+    Recording,
+    Listening,
+    Transcribing,
+    Loading,
+    Error,
+}
+
+internal sealed record HistoryEntry(DateTime Time, string Text, string Engine, double AudioSeconds, double ProcessingSeconds);
+
+/// <summary>What the main window needs from the running app (also implemented by a demo controller for screenshots).</summary>
+internal interface IAppController
+{
+    AppConfig Config { get; }
+
+    SecretStore Secrets { get; }
+
+    AppState State { get; }
+
+    string StatusText { get; }
+
+    bool OpenModeActive { get; }
+
+    IReadOnlyList<HistoryEntry> History { get; }
+
+    IReadOnlyList<string> HotkeyErrors { get; }
+
+    string NpuStatus { get; }
+
+    event Action? Changed;
+
+    void ToggleDictation();
+
+    void ToggleOpenMode();
+
+    void ApplyConfig();
+
+    Task DownloadNpuModelAsync();
+
+    void SuspendHotkeys(bool suspend);
+
+    void ClearHistory();
+
+    void OpenFolder(string path);
+}

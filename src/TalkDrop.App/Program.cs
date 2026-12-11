@@ -1,3 +1,4 @@
+using TalkDrop.App.Ui;
 using TalkDrop.Core;
 
 namespace TalkDrop.App;
@@ -5,17 +6,8 @@ namespace TalkDrop.App;
 internal static class Program
 {
     [STAThread]
-    private static void Main()
+    private static int Main(string[] args)
     {
-        // Single instance per user session
-        using var mutex = new Mutex(initiallyOwned: true, @"Local\TalkDrop.SingleInstance", out var isNew);
-        if (!isNew)
-        {
-            MessageBox.Show("TalkDrop läuft bereits (siehe Infobereich der Taskleiste).", "TalkDrop",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-
         Application.ThreadException += (_, e) => Log.Error("Unhandled UI exception", e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Error("Unhandled exception", e.ExceptionObject as Exception);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -25,6 +17,22 @@ internal static class Program
         // Async continuations and hook events must come back to this STA UI thread.
         SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
 
+        // Renders the real UI with demo data into PNGs (used by CI for the README screenshots).
+        if (args.Length >= 2 && args[0] == "--screenshots")
+        {
+            return ScreenshotRenderer.Render(args[1]);
+        }
+
+        // Single instance per user session
+        using var mutex = new Mutex(initiallyOwned: true, @"Local\TalkDrop.SingleInstance", out var isNew);
+        if (!isNew)
+        {
+            MessageBox.Show("TalkDrop läuft bereits (siehe Infobereich der Taskleiste).", "TalkDrop",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 1;
+        }
+
         Application.Run(new TrayApplicationContext());
+        return 0;
     }
 }

@@ -6,7 +6,16 @@
     <AssemblyName>TalkDrop</AssemblyName>
     <RootNamespace>TalkDrop.App</RootNamespace>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>talkdrop.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="talkdrop.ico" LogicalName="TalkDrop.App.talkdrop.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="TalkDrop.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\TalkDrop.Core\TalkDrop.Core.csproj" />
