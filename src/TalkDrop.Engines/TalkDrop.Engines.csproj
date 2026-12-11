@@ -12,9 +12,16 @@
     <ProjectReference Include="..\TalkDrop.Core\TalkDrop.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <!-- Bundles ONNX Runtime + QNN EP (QNN SDK 2.42, Hexagon v81 support) for win-arm64. -->
+  <!--
+    win-arm64: ONNX Runtime with the QNN EP (QNN SDK 2.42, Hexagon v73/v81) – NPU + CPU.
+    everything else (win-x64 build, unit tests): plain CPU ONNX Runtime. The QNN package ships no x64
+    onnxruntime.dll, and Windows would otherwise load its outdated System32 copy and crash.
+  -->
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-arm64'">
     <PackageReference Include="Microsoft.ML.OnnxRuntime.QNN" Version="1.24.4" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' != 'win-arm64'">
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" />
   </ItemGroup>
 
   <ItemGroup>
