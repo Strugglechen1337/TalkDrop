@@ -144,7 +144,7 @@ public sealed class WhisperTokenizer
 
             // The vocabulary contains one placeholder entry ("=") that decodes to no bytes.
             var b64 = line[..space];
-            var bytes = b64.TrimStart('=').Length == 0 ? [] : Convert.FromBase64String(b64);
+            var bytes = b64.TrimStart('=').Length == 0 ? Array.Empty<byte>() : Convert.FromBase64String(b64);
             var rank = int.Parse(line.AsSpan(space + 1));
             if (bytes.Length > 0)
             {
