@@ -24,7 +24,8 @@ Details: `docs/KONZEPT.md`. Arbeitsreihenfolge: `docs/ROADMAP.md` (Phase für Ph
 - Nullable aktiviert, keine Compiler-Warnungen einchecken
 - Async durchgängig, `CancellationToken` in jeder Engine-Methode
 - Logging über `TalkDrop.Core.Log` (eigener File-Logger, keine Secrets/Transkripte loggen)
-- Möglichst keine NuGet-Abhängigkeiten; Ausnahme: `Microsoft.ML.OnnxRuntime.QNN` (NPU)
+- Möglichst keine NuGet-Abhängigkeiten; Ausnahme: ONNX Runtime (`.QNN` für win-arm64, CPU-Paket sonst)
+- SDK ist per `global.json` auf .NET 10 gepinnt (SDK 11 verwirft beim Single-File-Publish native DLLs)
 - NPU-Modelle folgen dem Qualcomm-HfWhisper-I/O-Vertrag (siehe `QnnWhisperTranscriber`); ORT-/QAIRT-Version und Modell-Release müssen zusammenpassen
 - Unit-Tests für Pipeline, Config und Engines (HTTP gemockt) in `tests/`
 

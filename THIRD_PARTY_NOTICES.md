@@ -7,6 +7,12 @@
 
 Copyright (c) 2022 OpenAI. Licensed under the MIT License.
 
+## Silero VAD (MIT)
+
+`src/TalkDrop.Engines/Vad/silero_vad.onnx` comes from https://github.com/snakers4/silero-vad.
+
+Copyright (c) 2020-present Silero Team. Licensed under the MIT License.
+
 ## ONNX Runtime / QNN Execution Provider
 
 Microsoft.ML.OnnxRuntime.QNN (MIT) bundles the Qualcomm AI Engine Direct (QNN) runtime libraries,

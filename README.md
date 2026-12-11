@@ -21,22 +21,28 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 
 ## Highlights
 
-- 🎙 **Push-to-Talk oder Toggle** – global per Hotkey, in jeder Anwendung
+- 🎙 **Push-to-Talk oder Toggle** – global per Hotkey, in jeder Anwendung, mit Live-Vorschau im Overlay
 - 👂 **Offener Modus** – einmal drücken, TalkDrop hört zu und fügt nach jeder Sprechpause den Satz ein
 - ⚡ **Whisper auf der Snapdragon-NPU** – lokal, schnell, kein Audio verlässt das Gerät
 - ☁ **OpenAI & Gemini** als Alternative – eigene API-Keys, verschlüsselt mit Windows-DPAPI
-- ⌨ **Alles per Hotkey** – Diktat, offener Modus, Abbrechen, letzten Text einfügen, Engine wechseln, Fenster öffnen
+- ✍ **Diktat-Stile** – per Hotkey zwischen Normal, Ticket-Eintrag, E-Mail, Stichpunkten oder eigenem Prompt wechseln
+- 🗣 **Sprachbefehle** – „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“
+- 🖥 **Citrix & RDP** – tippt den Text automatisch Zeichen für Zeichen, wenn die Zwischenablage-Umleitung gesperrt ist
+- ⌨ **Alles per Hotkey** – Diktat, offener Modus, Abbrechen, letzten Text einfügen, Engine und Stil wechseln, Fenster öffnen
 - 🧳 **Portable, ohne Admin-Rechte** – ein Ordner, keine Installation, läuft auf verwalteten Firmen-Laptops
-- 🧹 **Kein Phantom-Text** – Stille wird erkannt und übersprungen, typische Whisper-Halluzinationen werden gefiltert
+- 🧹 **Kein Phantom-Text** – Silero-VAD und Stille-Erkennung, typische Whisper-Halluzinationen werden gefiltert
+- 🌓 **Hell/Dunkel**, Mikrofonauswahl mit Pegeltest, Update-Hinweis bei neuen Releases
 - 🔒 **Datenschutz** – Audio nur im Arbeitsspeicher, Verlauf nie auf der Platte
 
 ## Screenshots
 
-| Hotkeys | Engines & API-Keys |
+| Hotkeys | Stile & Befehle |
 |---|---|
-| <img src="docs/screenshots/hotkeys.png" alt="Hotkeys"> | <img src="docs/screenshots/engines.png" alt="Engines"> |
-| **NPU (Snapdragon)** | **Offener Modus** |
-| <img src="docs/screenshots/npu.png" alt="NPU"> | <img src="docs/screenshots/open.png" alt="Offener Modus"> |
+| <img src="docs/screenshots/hotkeys.png" alt="Hotkeys"> | <img src="docs/screenshots/styles.png" alt="Stile"> |
+| **NPU (Snapdragon)** | **Allgemein: Mikrofon & Einfügen** |
+| <img src="docs/screenshots/npu.png" alt="NPU"> | <img src="docs/screenshots/general.png" alt="Allgemein"> |
+| **Engines & API-Keys** | **Offener Modus** |
+| <img src="docs/screenshots/engines.png" alt="Engines"> | <img src="docs/screenshots/open.png" alt="Offener Modus"> |
 
 <p align="center">
   <img src="docs/screenshots/overlay.png" alt="Status-Overlay" width="300"><br>
@@ -65,6 +71,7 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 | Abbrechen | `Esc` | nur während Aufnahme/Transkription aktiv |
 | Letzten Text einfügen | `Strg + Alt + V` | |
 | Engine wechseln | `Strg + Alt + E` | NPU → OpenAI → Gemini |
+| Stil wechseln | `Strg + Alt + M` | Normal → Ticket → E-Mail → Stichpunkte → Eigener Prompt |
 | Fenster öffnen | `Strg + Alt + T` | |
 
 Alle Kombinationen lassen sich im Fenster unter **Hotkeys** per Tastendruck neu belegen. Konflikte mit anderen Programmen werden angezeigt.
@@ -78,6 +85,32 @@ Alle Kombinationen lassen sich im Fenster unter **Hotkeys** per Tastendruck neu 
 | **Gemini** | Cloud | ja | API-Key (`gemini-flash-latest`, konfigurierbar) |
 
 Die **Vokabelliste** (z. B. Citrix, NetScaler, FSLogix) geht an alle Engines, damit Fachbegriffe richtig geschrieben werden.
+
+**NPU-Modelle** (Qualcomm AI Hub, vorkompiliert für Snapdragon X2 Elite):
+
+| Variante | Größe | Wofür |
+|---|---|---|
+| Whisper Base | ≈ 300 MB | am schnellsten, kurze Diktate |
+| Whisper Small | ≈ 950 MB | Standard – guter Kompromiss |
+| Whisper Large-V3-Turbo | ≈ 1,6–3 GB | beste Qualität für Deutsch und Fachbegriffe |
+
+## Stile & Sprachbefehle
+
+Ein **Stil** formt das Diktat nach der Erkennung per Sprachmodell um (OpenAI `gpt-5-mini` oder Gemini, konfigurierbar). Es wird nur der **Text** gesendet, nie das Audio. Mit der NPU-Engine bleibt die Spracherkennung lokal.
+
+| Stil | Ergebnis |
+|---|---|
+| Normal | Text wie gesprochen (keine KI-Nachbearbeitung) |
+| Ticket-Eintrag | sachlich, gegliedert in Problem / Durchgeführte Schritte / Ergebnis |
+| E-Mail | Anrede, Text, Grußformel |
+| Stichpunkte | knappe Liste |
+| Eigener Prompt | frei definierbar |
+
+**Sprachbefehle** funktionieren immer lokal: „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“ – optional auch gesprochene Satzzeichen („Komma“, „Fragezeichen“).
+
+## Einfügen in Citrix, RDP & Co.
+
+Standardmäßig fügt TalkDrop per Zwischenablage ein (deine Zwischenablage wird danach wiederhergestellt). In Remote-Sitzungen (Citrix Workspace, mstsc, Windows App/AVD, Hyper-V, VMware Horizon) **tippt** TalkDrop den Text stattdessen als Unicode-Tastenanschläge – das funktioniert auch, wenn die Zwischenablage-Umleitung per Policy gesperrt ist. Zeilenumbrüche werden als Umschalt+Enter gesendet, damit Chats nicht vorzeitig abschicken. Methode und App-Liste sind unter **Allgemein** einstellbar.
 
 ## So funktioniert's
 
@@ -110,7 +143,8 @@ dotnet test tests/TalkDrop.Tests      # Unit-Tests
 |---|---|
 | `src/TalkDrop.App` | WinForms-Tray-App, Hauptfenster, Hotkeys, Overlay |
 | `src/TalkDrop.Core` | Recorder, VAD/Segmentierung, Konfiguration, DPAPI, Logging |
-| `src/TalkDrop.Engines` | OpenAI, Gemini, NPU-Whisper (Mel, Tokenizer, QNN) |
+| `src/TalkDrop.Engines` | OpenAI, Gemini, NPU-Whisper (Mel, Tokenizer, QNN), Silero VAD |
+| `src/TalkDrop.PostProcess` | Diktat-Stile per LLM (OpenAI/Gemini) |
 | `tests/TalkDrop.Tests` | xUnit – Tokenizer und Mel gegen Referenzwerte, VAD, Hotkeys |
 | `docs/` | Konzept, Roadmap, Screenshots |
 
@@ -123,4 +157,4 @@ Beiträge sind willkommen – Bugs, Ideen, Pull Requests. Lies kurz [CONTRIBUTIN
 
 ## Lizenz & Credits
 
-MIT – siehe [LICENSE](LICENSE). Enthält Assets aus [OpenAI Whisper](https://github.com/openai/whisper) (MIT) und nutzt [ONNX Runtime](https://github.com/microsoft/onnxruntime) mit dem QNN Execution Provider. Details: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MIT – siehe [LICENSE](LICENSE). Enthält Assets aus [OpenAI Whisper](https://github.com/openai/whisper) (MIT) und [Silero VAD](https://github.com/snakers4/silero-vad) (MIT) und nutzt [ONNX Runtime](https://github.com/microsoft/onnxruntime) mit dem QNN Execution Provider. Details: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

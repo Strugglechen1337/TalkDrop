@@ -15,7 +15,7 @@ Ohne Snapdragon-Laptop kannst du mit `./build.ps1 -Runtime win-x64` alles außer
 
 - **Kein Admin:** Nichts darf Admin-Rechte brauchen (keine Dienste, kein HKLM, kein Program Files).
 - **Datenschutz:** Kein Audio und keine Transkripte auf die Platte oder ins Log. API-Keys nur über `SecretStore`.
-- **Abhängigkeiten:** Möglichst keine neuen NuGet-Pakete. Die NPU nutzt `Microsoft.ML.OnnxRuntime.QNN`.
+- **Abhängigkeiten:** Möglichst keine neuen NuGet-Pakete. Die NPU nutzt `Microsoft.ML.OnnxRuntime.QNN` (ARM64), x64 das CPU-Paket `Microsoft.ML.OnnxRuntime`.
 - **Sprache:** UI-Texte Deutsch, Code und Kommentare Englisch.
 - **Tests:** Neue Logik bekommt Unit-Tests. Keine Compiler-Warnungen.
 - **Engines:** Neue Engines implementieren `ITranscriber` und werden in `TranscriberFactory` registriert.
@@ -24,10 +24,10 @@ Ohne Snapdragon-Laptop kannst du mit `./build.ps1 -Runtime win-x64` alles außer
 
 Siehe [docs/ROADMAP.md](docs/ROADMAP.md), z. B.:
 
-- Whisper Large-V3-Turbo auf der NPU (128 Mel-Bänder)
 - Weitere Cloud-Engines (Groq, Azure Speech, Deepgram)
-- LLM-Nachbearbeitung („als Ticket“, „als Mail“)
-- Mikrofonauswahl, Dark Mode
+- Streaming-Erkennung während des Sprechens
+- Weitere Diktat-Stile und Sprachbefehle
+- Teams-Call-Erkennung, Code-Signatur
 
 ## Fehler melden
 

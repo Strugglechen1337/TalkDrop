@@ -49,8 +49,20 @@ Jede Phase endet mit einem Test auf dem echten Firmen-Laptop (Gate).
 - [x] Unit-Tests im CI, automatische Screenshots
 - [ ] Praxistest offener Modus (Schwellwerte im Büro / Homeoffice)
 
+## Phase 2.6 – Praxis-Features
+
+- [x] Tipp-Modus (Unicode) für Citrix/RDP/VDI, automatische App-Erkennung, Umschalt+Enter
+- [x] Mikrofonauswahl mit Pegeltest
+- [x] Diktat-Stile per LLM (Ticket, E-Mail, Stichpunkte, eigener Prompt) + Stil-Hotkey
+- [x] Sprachbefehle (neue Zeile, neuer Absatz, Aufzählungspunkt, optional Satzzeichen)
+- [x] Live-Vorschau im Overlay (NPU)
+- [x] NPU-Modellwahl Base/Small/Large-V3-Turbo (128 Mel-Bänder, v3-Token-IDs)
+- [x] Silero VAD im offenen Modus, Auto-Stopp beim Sperren
+- [x] Dark Mode, Update-Hinweis über GitHub-Releases
+- [ ] Praxistest: Tipp-Modus in Citrix-Sitzung, Turbo-Modell auf X2 Elite
+
 ## Phase 3 – NPU und Komfort
 
-- [ ] Whisper Large-V3-Turbo auf der NPU (128 Mel-Bänder, neue Token-IDs)
-- [ ] `TalkDrop.PostProcess`: LLM-Cleanup (Stil „ticket“, „mail“)
+- [ ] Teams-Call-Erkennung (offenen Modus pausieren)
+- [ ] Code-Signatur und Releases
 - [ ] Datei-Transkription

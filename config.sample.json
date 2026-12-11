@@ -6,7 +6,8 @@
     "cancel": "Escape",
     "pasteLast": "Ctrl+Alt+V",
     "cycleEngine": "Ctrl+Alt+E",
-    "showWindow": "Ctrl+Alt+T"
+    "showWindow": "Ctrl+Alt+T",
+    "cycleStyle": "Ctrl+Alt+M"
   },
   "language": "de",
   "engine": "npu",
@@ -22,7 +23,9 @@
     "useVocabularyPrompt": true,
     "performanceMode": "burst",
     "preload": true,
-    "sharedMemory": true
+    "sharedMemory": true,
+    "modelVariant": "small",
+    "livePreview": true
   },
   "vocabulary": [
     "Citrix",
@@ -38,18 +41,33 @@
     "minSpeechMs": 400,
     "maxSegmentSeconds": 25,
     "addSpace": true,
-    "autoStopMinutes": 10
+    "autoStopMinutes": 10,
+    "useSileroVad": true,
+    "stopOnLock": true
   },
   "ui": {
     "overlay": true,
     "sounds": false,
-    "historySize": 20
+    "historySize": 20,
+    "theme": "auto",
+    "checkUpdates": true
   },
   "silenceThreshold": 0.005,
   "postProcess": {
-    "enabled": false,
-    "style": "ticket"
+    "style": "normal",
+    "provider": "openai",
+    "openAiModel": "gpt-5-mini",
+    "geminiModel": "gemini-flash-latest"
   },
   "keepAudio": false,
-  "maxRecordingSeconds": 600
+  "maxRecordingSeconds": 600,
+  "microphone": "",
+  "insert": {
+    "mode": "auto",
+    "typedNewline": "shift-enter"
+  },
+  "voiceCommands": {
+    "enabled": true,
+    "spokenPunctuation": false
+  }
 }
