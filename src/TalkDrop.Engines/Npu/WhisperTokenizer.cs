@@ -142,9 +142,15 @@ public sealed class WhisperTokenizer
                 continue;
             }
 
-            var bytes = Convert.FromBase64String(line[..space]);
+            // The vocabulary contains one placeholder entry ("=") that decodes to no bytes.
+            var b64 = line[..space];
+            var bytes = b64.TrimStart('=').Length == 0 ? [] : Convert.FromBase64String(b64);
             var rank = int.Parse(line.AsSpan(space + 1));
-            ranks[Encoding.Latin1.GetString(bytes)] = rank;
+            if (bytes.Length > 0)
+            {
+                ranks[Encoding.Latin1.GetString(bytes)] = rank;
+            }
+
             if (rank < idToBytes.Length)
             {
                 idToBytes[rank] = bytes;
