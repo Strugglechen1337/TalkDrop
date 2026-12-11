@@ -4,7 +4,7 @@ Jede Phase endet mit einem Test auf dem echten Firmen-Laptop (Gate).
 
 ## Phase 0 – Machbarkeit
 
-- [ ] Beliebige portable EXE aus `%LOCALAPPDATA%` starten (AppLocker/WDAC)
+- [x] Beliebige portable EXE aus `%LOCALAPPDATA%` starten (AppLocker/WDAC)
 - [ ] Erreichbarkeit `api.openai.com` / `generativelanguage.googleapis.com` über Proxy
 - [ ] Vergleich: Handy (ARM64) und OpenWhispr Portable testen
 
@@ -12,14 +12,14 @@ Jede Phase endet mit einem Test auf dem echten Firmen-Laptop (Gate).
 
 ## Phase 1 – MVP Cloud
 
-- [ ] `TalkDrop.App`: Tray-Icon, Kontextmenü (Einstellungen, Beenden), Status-Icons
-- [ ] `HotkeyService`: Toggle via `RegisterHotKey`, Push-to-Talk via LL-Hook
-- [ ] `AudioRecorder`: NAudio WASAPI, 16 kHz mono, In-Memory-WAV
-- [ ] `OpenAiTranscriber`: Multipart-Upload, Modell + Vokabular aus Config
-- [ ] `TextInserter`: Clipboard sichern/setzen/wiederherstellen, `SendInput` Ctrl+V
-- [ ] `ConfigStore`: `config.json` (Portable-Modus neben EXE, sonst `%LOCALAPPDATA%`)
-- [ ] `SecretStore`: DPAPI für API-Keys, Eingabe im Settings-Dialog
-- [ ] Logging (Serilog, Rotation)
+- [x] `TalkDrop.App`: Tray-Icon, Kontextmenü (Einstellungen, Beenden), Status-Icons
+- [x] `HotkeyService`: Toggle via `RegisterHotKey`, Push-to-Talk via LL-Hook
+- [x] `AudioRecorder`: winmm waveIn (ohne NuGet), 16 kHz mono, In-Memory-WAV
+- [x] `OpenAiTranscriber`: Multipart-Upload, Modell + Vokabular aus Config
+- [x] `TextInserter`: Clipboard sichern/setzen/wiederherstellen, `SendInput` Ctrl+V
+- [x] `ConfigStore`: `config.json` (Portable-Modus neben EXE, sonst `%LOCALAPPDATA%`)
+- [x] `SecretStore`: DPAPI für API-Keys, Eingabe im Settings-Dialog
+- [x] Logging (eigener File-Logger, 14 Tage)
 
 **Gate:** Diktierter Satz landet in Outlook und Teams.
 
@@ -28,8 +28,8 @@ Jede Phase endet mit einem Test auf dem echten Firmen-Laptop (Gate).
 - [ ] `WhisperCppTranscriber` (Whisper.net ARM64 prüfen, sonst `whisper-cli.exe`)
 - [ ] Modellverwaltung (`models\`, Download mit Proxy oder manuell)
 - [ ] Silero-VAD
-- [ ] `GeminiTranscriber`
-- [ ] Engine-Auswahl im Tray-Menü
+- [x] `GeminiTranscriber`
+- [x] Engine-Auswahl im Tray-Menü
 
 **Gate:** `small` liefert < 3 s Latenz für 15 s Sprache.
 

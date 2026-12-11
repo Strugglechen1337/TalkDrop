@@ -7,9 +7,22 @@ Hotkey halten, sprechen, loslassen – der Text landet im aktiven Fenster.
 - **Austauschbare Engines:** whisper.cpp lokal (Standard), OpenAI, Gemini, später NPU (QNN)
 - **Nativ ARM64:** .NET 10, self-contained, eine EXE
 
-> Status: Grundgerüst. Noch nicht lauffähig. Siehe [docs/KONZEPT.md](docs/KONZEPT.md) und [docs/ROADMAP.md](docs/ROADMAP.md).
+> Status: **Phase 1** – Cloud-Diktat (OpenAI, Gemini). Lokale Engine folgt in Phase 2. Siehe [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Build
+## Download
+
+Jeder Push auf `main` baut automatisch: **Actions → letzter Lauf „build“ → Artifacts → `TalkDrop-win-arm64`**.
+ZIP entpacken, z. B. nach `%LOCALAPPDATA%\TalkDrop\app\`, `TalkDrop.exe` starten.
+
+## Bedienung
+
+1. Tray-Icon doppelklicken → API-Key (OpenAI oder Gemini) eintragen, speichern
+2. In ein Textfeld klicken, **Ctrl+Alt+Space halten**, sprechen, loslassen
+3. Text wird eingefügt. Icon: blau = bereit, rot = Aufnahme, orange = transkribiert
+
+Modus „toggle“: einmal drücken startet, nochmal drücken stoppt.
+
+## Build (lokal)
 
 Voraussetzung: .NET 10 SDK (auf einem Rechner mit SDK bauen, nur die EXE auf den Firmen-Laptop kopieren).
 
