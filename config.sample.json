@@ -1,0 +1,23 @@
+{
+  "hotkey": "Ctrl+Win",
+  "mode": "push-to-talk",
+  "language": "de",
+  "engine": "local",
+  "openai": {
+    "model": "gpt-transcribe",
+    "endpoint": "https://api.openai.com/v1/audio/transcriptions"
+  },
+  "gemini": {
+    "model": "gemini-flash-latest"
+  },
+  "local": {
+    "model": "models/ggml-small-q5_1.bin",
+    "threads": 8
+  },
+  "vocabulary": ["Citrix", "NetScaler", "StoreFront", "FSLogix", "PVS", "VDA", "Active Directory"],
+  "postProcess": {
+    "enabled": false,
+    "style": "ticket"
+  },
+  "keepAudio": false
+}

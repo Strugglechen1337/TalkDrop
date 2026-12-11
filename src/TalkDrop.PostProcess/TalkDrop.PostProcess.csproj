@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>TalkDrop.PostProcess</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TalkDrop.Core\TalkDrop.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Phase 3: LLM cleanup (styles: ticket, mail) -->
+
+</Project>

@@ -1,0 +1,38 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+    Builds TalkDrop as a self-contained single-file EXE.
+.EXAMPLE
+    ./build.ps1
+    ./build.ps1 -Runtime win-x64 -Configuration Debug
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('win-arm64', 'win-x64')]
+    [string]$Runtime = 'win-arm64',
+
+    [ValidateSet('Release', 'Debug')]
+    [string]$Configuration = 'Release'
+)
+
+$ErrorActionPreference = 'Stop'
+
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    throw '.NET SDK not found. Install the .NET 10 SDK or build on another machine.'
+}
+
+$root = $PSScriptRoot
+$out  = Join-Path $root "artifacts/$Runtime"
+
+dotnet publish (Join-Path $root 'src/TalkDrop.App/TalkDrop.App.csproj') `
+    -c $Configuration `
+    -r $Runtime `
+    --self-contained true `
+    -p:PublishSingleFile=true `
+    -p:IncludeNativeLibrariesForSelfExtract=true `
+    -o $out
+
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
+
+Copy-Item (Join-Path $root 'config.sample.json') (Join-Path $out 'config.sample.json') -Force
+Write-Host "Build OK: $out" -ForegroundColor Green

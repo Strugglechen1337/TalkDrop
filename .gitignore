@@ -1,0 +1,18 @@
+# Build
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+.vscode/
+.idea/
+
+# Runtime
+config.json
+models/
+logs/
+*.wav
+
+# Secrets
+.env
+*.key

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TalkDrop.App/TalkDrop.App.csproj" />
+    <Project Path="src/TalkDrop.Core/TalkDrop.Core.csproj" />
+    <Project Path="src/TalkDrop.Engines/TalkDrop.Engines.csproj" />
+    <Project Path="src/TalkDrop.PostProcess/TalkDrop.PostProcess.csproj" />
+  </Folder>
+</Solution>

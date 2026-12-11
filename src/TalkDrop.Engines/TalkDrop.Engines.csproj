@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>TalkDrop.Engines</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TalkDrop.Core\TalkDrop.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Phase 2: Whisper.net (check win-arm64 runtime) -->
+  <!-- Phase 3: Microsoft.ML.OnnxRuntime.QNN -->
+
+</Project>

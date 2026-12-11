@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>TalkDrop</AssemblyName>
+    <RootNamespace>TalkDrop.App</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\TalkDrop.Core\TalkDrop.Core.csproj" />
+    <ProjectReference Include="..\TalkDrop.Engines\TalkDrop.Engines.csproj" />
+    <ProjectReference Include="..\TalkDrop.PostProcess\TalkDrop.PostProcess.csproj" />
+  </ItemGroup>
+
+</Project>
