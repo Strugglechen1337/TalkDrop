@@ -11,7 +11,18 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Unit tests
+        run: dotnet test tests/TalkDrop.Tests/TalkDrop.Tests.csproj -c Release --logger "console;verbosity=normal"
+
   build:
+    needs: test
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -35,12 +46,42 @@ jobs:
             -o artifacts/${{ matrix.rid }}
           Get-ChildItem artifacts/${{ matrix.rid }} | Format-Table Name, Length -AutoSize | Out-String -Width 200
           Copy-Item config.sample.json artifacts/${{ matrix.rid }}/
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md artifacts/${{ matrix.rid }}/
           Compress-Archive -Path artifacts/${{ matrix.rid }}/* -DestinationPath TalkDrop-${{ matrix.rid }}.zip
 
       - uses: actions/upload-artifact@v4
         with:
           name: TalkDrop-${{ matrix.rid }}
           path: TalkDrop-${{ matrix.rid }}.zip
+
+      - name: Render UI screenshots
+        if: matrix.rid == 'win-x64'
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'docs/screenshots'
+          $p = Start-Process -FilePath artifacts/win-x64/TalkDrop.exe -ArgumentList '--screenshots', "`"$out`"" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'screenshot renderer timed out' }
+          Get-ChildItem $out | Format-Table Name, Length -AutoSize
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.rid == 'win-x64'
+        with:
+          name: screenshots
+          path: docs/screenshots
+
+      - name: Commit updated screenshots
+        if: matrix.rid == 'win-x64' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots
+          git diff --cached --quiet
+          if ($LASTEXITCODE -ne 0) {
+            git commit -m "docs: update UI screenshots [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+          } else { 'screenshots unchanged' }
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using TalkDrop.App.Hotkeys;
 
@@ -124,6 +125,7 @@ internal sealed class HotkeyBox : TextBox
     public bool AllowNoModifier { get; }
 
     /// <summary>Config form, e.g. "Ctrl+Alt+Space"; empty = disabled.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public string Value
     {
         get => _value;
@@ -224,6 +226,7 @@ internal sealed class NavButton : Button
         UseVisualStyleBackColor = false;
     }
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Selected
     {
         get => _selected;
@@ -260,6 +263,7 @@ internal sealed class StatusDot : Control
         Margin = new Padding(0, 10, 10, 0);
     }
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public Color DotColor
     {
         get => _color;

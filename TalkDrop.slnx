@@ -5,4 +5,7 @@
     <Project Path="src/TalkDrop.Engines/TalkDrop.Engines.csproj" />
     <Project Path="src/TalkDrop.PostProcess/TalkDrop.PostProcess.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TalkDrop.Tests/TalkDrop.Tests.csproj" />
+  </Folder>
 </Solution>
