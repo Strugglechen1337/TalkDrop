@@ -91,3 +91,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: TalkDrop-${{ matrix.rid }}.zip
+          name: TalkDrop ${{ github.ref_name }} (Preview)
+          body_path: .github/release-notes.md
+          prerelease: true
