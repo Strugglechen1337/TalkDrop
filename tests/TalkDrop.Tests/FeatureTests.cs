@@ -126,3 +126,37 @@ public class DictationStyleTests
         public string? Get(string name) => null;
     }
 }
+
+public class OpenAiFormTests
+{
+    private static List<string> FieldNames(System.Net.Http.MultipartFormDataContent form) =>
+        form.Select(part => part.Headers.ContentDisposition!.Name!.Trim('"')).ToList();
+
+    private static readonly TalkDrop.Core.Abstractions.TranscriptionRequest Request =
+        new(new byte[44], "de", new[] { "Citrix", "Net<Scaler>", "FSLogix", "" });
+
+    [Fact]
+    public void GptTranscribe_UsesKeywordsAndLanguages()
+    {
+        using var form = TalkDrop.Engines.OpenAiTranscriber.BuildForm("gpt-transcribe", Request);
+        var names = FieldNames(form);
+        Assert.Contains("languages[]", names);
+        Assert.DoesNotContain("language", names);
+        Assert.Equal(3, names.Count(n => n == "keywords[]"));
+        Assert.DoesNotContain("response_format", names);
+    }
+
+    [Fact]
+    public void OlderModels_UseLanguageAndPrompt()
+    {
+        using var form = TalkDrop.Engines.OpenAiTranscriber.BuildForm("gpt-4o-mini-transcribe", Request);
+        var names = FieldNames(form);
+        Assert.Contains("language", names);
+        Assert.Contains("prompt", names);
+        Assert.DoesNotContain("keywords[]", names);
+    }
+
+    [Fact]
+    public void Keywords_AreSanitized() =>
+        Assert.Equal(new[] { "Citrix", "NetScaler", "FSLogix" }, TalkDrop.Engines.OpenAiTranscriber.SanitizeKeywords(new[] { "Citrix", "Net<Scaler>", "FSLogix", " ", "citrix" }));
+}
