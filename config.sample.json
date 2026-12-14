@@ -56,7 +56,7 @@
   "postProcess": {
     "style": "normal",
     "provider": "openai",
-    "openAiModel": "gpt-5-mini",
+    "openAiModel": "gpt-5.4-mini",
     "geminiModel": "gemini-flash-latest"
   },
   "keepAudio": false,

@@ -121,6 +121,22 @@ public class DictationStyleTests
         Assert.Equal("äh hallo", text);
     }
 
+    [Theory]
+    [InlineData("gpt-5-mini", true, PostProcessSettings.DefaultOpenAiModel)]
+    [InlineData("gpt-5-mini-2025-08-07", true, PostProcessSettings.DefaultOpenAiModel)]
+    [InlineData("gpt-5.4-mini", false, "gpt-5.4-mini")]
+    [InlineData("gpt-6.1-terra", false, "gpt-6.1-terra")]
+    public void Migrate_ReplacesDeprecatedGpt5Mini(string initial, bool expectedChanged, string expectedModel)
+    {
+        var cfg = new AppConfig();
+        cfg.PostProcess.OpenAiModel = initial;
+
+        var changed = ConfigStore.Migrate(cfg);
+
+        Assert.Equal(expectedChanged, changed);
+        Assert.Equal(expectedModel, cfg.PostProcess.OpenAiModel);
+    }
+
     private sealed class NoSecrets : TalkDrop.Core.Security.ISecretProvider
     {
         public string? Get(string name) => null;

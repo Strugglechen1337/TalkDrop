@@ -201,7 +201,9 @@ public sealed class PostProcessSettings
     /// <summary>"openai" or "gemini" – uses the API key of that engine.</summary>
     public string Provider { get; set; } = EngineIds.OpenAi;
 
-    public string OpenAiModel { get; set; } = "gpt-5-mini";
+    public const string DefaultOpenAiModel = "gpt-5.4-mini";
+
+    public string OpenAiModel { get; set; } = DefaultOpenAiModel;
 
     public string OpenAiEndpoint { get; set; } = "https://api.openai.com/v1/chat/completions";
 

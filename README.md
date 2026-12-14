@@ -96,7 +96,7 @@ Die **Vokabelliste** (z. B. Citrix, NetScaler, FSLogix) geht an alle Engines, da
 
 ## Stile & Sprachbefehle
 
-Ein **Stil** formt das Diktat nach der Erkennung per Sprachmodell um (OpenAI `gpt-5-mini` oder Gemini, konfigurierbar). Es wird nur der **Text** gesendet, nie das Audio. Mit der NPU-Engine bleibt die Spracherkennung lokal.
+Ein **Stil** formt das Diktat nach der Erkennung per Sprachmodell um (OpenAI `gpt-5.4-mini` oder Gemini, konfigurierbar). Es wird nur der **Text** gesendet, nie das Audio. Mit der NPU-Engine bleibt die Spracherkennung lokal.
 
 | Stil | Ergebnis |
 |---|---|
