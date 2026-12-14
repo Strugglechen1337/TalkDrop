@@ -29,11 +29,16 @@ dotnet publish (Join-Path $root 'src/TalkDrop.App/TalkDrop.App.csproj') `
     -r $Runtime `
     --self-contained true `
     -p:PublishSingleFile=true `
-    -p:IncludeNativeLibrariesForSelfExtract=false `
+    -p:IncludeNativeLibrariesForSelfExtract=true `
+    -p:IncludeAllContentForSelfExtract=true `
     -p:EnableCompressionInSingleFile=true `
+    -p:DebugType=none `
+    -p:DebugSymbols=false `
     -o $out
 
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed ($LASTEXITCODE)" }
 
-Copy-Item (Join-Path $root 'config.sample.json') (Join-Path $out 'config.sample.json') -Force
-Write-Host "Build OK: $out" -ForegroundColor Green
+$exe = Join-Path $out 'TalkDrop.exe'
+$named = Join-Path $root "artifacts/TalkDrop-$Runtime.exe"
+Copy-Item $exe $named -Force
+Write-Host "Build OK: $named" -ForegroundColor Green

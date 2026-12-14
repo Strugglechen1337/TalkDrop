@@ -10,9 +10,14 @@ public static class AppPaths
 
     public static string BaseDir => BaseDirLazy.Value;
 
+    private static string ExeDir =>
+        Path.GetDirectoryName(Environment.ProcessPath) is { Length: > 0 } dir
+            ? dir
+            : AppContext.BaseDirectory;
+
     public static bool IsPortable => string.Equals(
         Path.GetFullPath(BaseDir).TrimEnd('\\'),
-        Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\'),
+        Path.GetFullPath(ExeDir).TrimEnd('\\'),
         StringComparison.OrdinalIgnoreCase);
 
     public static string ConfigFile => Path.Combine(BaseDir, "config.json");
@@ -25,7 +30,7 @@ public static class AppPaths
 
     private static string ResolveBaseDir()
     {
-        var exeDir = AppContext.BaseDirectory;
+        var exeDir = ExeDir;
         if (File.Exists(Path.Combine(exeDir, "config.json")))
         {
             return exeDir;

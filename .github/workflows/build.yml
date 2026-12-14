@@ -36,34 +36,55 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Publish ${{ matrix.rid }}
+      - name: Publish single-file EXE (${{ matrix.rid }})
         shell: pwsh
         run: |
           dotnet publish src/TalkDrop.App/TalkDrop.App.csproj `
             -c Release -r ${{ matrix.rid }} --self-contained true `
             -p:PublishSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=false `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:IncludeAllContentForSelfExtract=true `
             -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
             -o artifacts/${{ matrix.rid }}
+
           Get-ChildItem artifacts/${{ matrix.rid }} | Format-Table Name, Length -AutoSize | Out-String -Width 200
-          if (-not (Test-Path artifacts/${{ matrix.rid }}/onnxruntime.dll)) { throw 'onnxruntime.dll missing next to TalkDrop.exe' }
-          if ('${{ matrix.rid }}' -eq 'win-arm64' -and -not (Test-Path artifacts/win-arm64/QnnHtp.dll)) { throw 'QnnHtp.dll missing' }
-          Copy-Item config.sample.json artifacts/${{ matrix.rid }}/
-          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md artifacts/${{ matrix.rid }}/
-          Compress-Archive -Path artifacts/${{ matrix.rid }}/* -DestinationPath TalkDrop-${{ matrix.rid }}.zip
+
+          $exe = "artifacts/${{ matrix.rid }}/TalkDrop.exe"
+          if (-not (Test-Path $exe)) { throw 'TalkDrop.exe missing' }
+
+          $loose = Get-ChildItem "artifacts/${{ matrix.rid }}" -File | Where-Object { $_.Extension -in '.dll', '.so', '.cat' }
+          if ($loose) {
+            $names = ($loose | Select-Object -ExpandProperty Name) -join ', '
+            throw "Unexpected loose native files outside single-file EXE: $names"
+          }
+
+          $sizeMb = [math]::Round((Get-Item $exe).Length / 1MB, 1)
+          Write-Host "Single-file EXE ready: TalkDrop-${{ matrix.rid }}.exe ($sizeMb MB)"
+          if ('${{ matrix.rid }}' -eq 'win-arm64' -and $sizeMb -lt 80) {
+            throw "win-arm64 EXE unexpectedly small ($sizeMb MB) - QNN/ORT natives may be missing"
+          }
+          if ('${{ matrix.rid }}' -eq 'win-x64' -and $sizeMb -lt 30) {
+            throw "win-x64 EXE unexpectedly small ($sizeMb MB) - ORT natives may be missing"
+          }
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item $exe "dist/TalkDrop-${{ matrix.rid }}.exe" -Force
 
       - uses: actions/upload-artifact@v4
         with:
           name: TalkDrop-${{ matrix.rid }}
-          path: TalkDrop-${{ matrix.rid }}.zip
+          path: dist/TalkDrop-${{ matrix.rid }}.exe
 
-      - name: Render UI screenshots
+      - name: Smoke test standalone EXE & render UI screenshots
         if: matrix.rid == 'win-x64'
         shell: pwsh
         run: |
           $out = Join-Path $PWD 'docs/screenshots'
-          $p = Start-Process -FilePath artifacts/win-x64/TalkDrop.exe -ArgumentList '--screenshots', "`"$out`"" -PassThru
+          $p = Start-Process -FilePath (Resolve-Path 'dist/TalkDrop-win-x64.exe') -ArgumentList '--screenshots', "`"$out`"" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw 'screenshot renderer timed out' }
+          if ($p.ExitCode -ne 0) { throw "TalkDrop-win-x64.exe exited with code $($p.ExitCode)" }
           Get-ChildItem $out | Format-Table Name, Length -AutoSize
 
       - uses: actions/upload-artifact@v4
@@ -86,11 +107,35 @@ jobs:
             git push origin HEAD:main
           } else { 'screenshots unchanged' }
 
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/v')
+  release:
+    needs: [build]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: TalkDrop-*
+          path: release
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          Get-ChildItem release/TalkDrop-*.exe | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content -Encoding ascii release/SHA256SUMS.txt
+          Get-Content release/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: TalkDrop-${{ matrix.rid }}.zip
-          name: TalkDrop ${{ github.ref_name }} (Preview)
+          name: TalkDrop ${{ github.ref_name }}
           body_path: .github/release-notes.md
-          prerelease: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: |
+            release/TalkDrop-win-arm64.exe
+            release/TalkDrop-win-x64.exe
+            release/SHA256SUMS.txt

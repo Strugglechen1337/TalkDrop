@@ -1,18 +1,17 @@
-Erste Vorabversion von TalkDrop – portable Diktier-App für Windows on ARM (Snapdragon X) und x64, ohne Admin-Rechte.
+Portable Diktier-App für Windows – jetzt als **einzelne, direkt ausführbare `.exe`** ohne Entpacken und ohne Admin-Rechte.
 
-> ⚠️ **Pre-Release:** noch nicht auf echter Hardware getestet. Feedback und Logs gern als Issue.
+## Download (direkt ausführbar)
+- **`TalkDrop-win-arm64.exe`** – Windows on ARM / Snapdragon X & X2 (lokale NPU-Unterstützung + Cloud)
+- **`TalkDrop-win-x64.exe`** – Windows Intel / AMD (OpenAI & Gemini Cloud + CPU)
+- **`SHA256SUMS.txt`** – SHA-256-Prüfsummen beider Binaries
+
+Einfach die passende `.exe` herunterladen (z. B. nach `%LOCALAPPDATA%\TalkDrop\`) und starten. Alle benötigten Bibliotheken (inkl. ONNX Runtime & Qualcomm QNN) sind direkt in der EXE enthalten. NPU-Modelle lädt TalkDrop beim ersten Start auf Wunsch automatisch herunter.
 
 ## Highlights
-- **Lokal auf der NPU** (Snapdragon X2 Elite via ONNX Runtime QNN) mit Whisper base / small / large-v3-turbo
+- **Single-File-EXE:** keine losen DLLs, kein ZIP-Entpacken, portabler Modus weiterhin per `config.json` neben der EXE
+- **Lokal auf der NPU** (Snapdragon X / X2 via ONNX Runtime QNN) mit Whisper base / small / large-v3-turbo
 - **Cloud-Engines:** OpenAI (`gpt-transcribe` mit Keyword- und Sprach-Hints) und Gemini, eigene API-Keys (DPAPI-verschlüsselt)
-- **Hotkeys für alles:** Push-to-Talk, Toggle, offener Modus (Dauerzuhören mit VAD), Abbrechen, Letztes einfügen, Engine/Stil wechseln
-- **Offener Modus** mit Silero VAD, Auto-Stopp und Stopp beim Sperren
+- **Hotkeys für alles:** Push-to-Talk, Toggle, offener Modus (Dauerzuhören mit Silero VAD), Abbrechen, Letztes einfügen, Engine/Stil wechseln
 - **Stile:** Normal, Korrigiert, Ticket-Eintrag, E-Mail, Stichpunkte, eigener Prompt
-- **Citrix/RDP-tauglich:** automatisches Tippen statt Einfügen in wfica32, mstsc, msrdc u. a.
-- Sprachbefehle, Fachbegriff-Vokabular, Verlauf, Overlay mit Pegelanzeige, Hell-/Dunkel-Theme, Update-Check
-
-## Download
-- `TalkDrop-win-arm64.zip` – Surface/Snapdragon (NPU-Unterstützung)
-- `TalkDrop-win-x64.zip` – Intel/AMD (Cloud + CPU)
-
-Entpacken, z. B. nach `%LOCALAPPDATA%\TalkDrop`, `TalkDrop.exe` starten. NPU-Modelle lädt die App beim ersten Start herunter.
+- **Citrix/RDP-tauglich:** automatisches Unicode-Tippen statt Einfügen in wfica32, mstsc, msrdc u. a.
+- Sprachbefehle, Fachbegriff-Vokabular, Verlauf im RAM, Overlay mit Pegelanzeige, Hell-/Dunkel-Theme, Update-Check

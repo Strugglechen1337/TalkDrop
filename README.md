@@ -53,8 +53,8 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 
 ## Schnellstart
 
-1. **Download:** [Actions → letzter „build“-Lauf](https://github.com/Strugglechen1337/TalkDrop/actions/workflows/build.yml) → Artifact `TalkDrop-win-arm64` (Snapdragon) oder `TalkDrop-win-x64`
-2. ZIP komplett entpacken, z. B. nach `%LOCALAPPDATA%\TalkDrop\app\`, und `TalkDrop.exe` starten
+1. **Download:** [Releases](https://github.com/Strugglechen1337/TalkDrop/releases/latest) → `TalkDrop-win-arm64.exe` (Snapdragon) oder `TalkDrop-win-x64.exe` (Intel/AMD)
+2. Datei an einen beliebigen Ort legen (z. B. `%LOCALAPPDATA%\TalkDrop\`) und direkt starten – kein Entpacken, keine Installation, keine Admin-Rechte
 3. Beim ersten Start öffnet sich das Fenster:
    - **NPU** → „Modell herunterladen“ (einmalig, Whisper Small für Snapdragon X2 Elite)
    - oder **Engines & API-Keys** → OpenAI- bzw. Gemini-Key eintragen und „Testen“

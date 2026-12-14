@@ -199,11 +199,8 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         var files = NpuModelStore.Find(modelDirectory)
                     ?? throw new TranscriptionException($"Kein NPU-Modell in {modelDirectory}. Tray-Menü → „NPU-Modell herunterladen“.");
 
-        var backend = Path.Combine(AppContext.BaseDirectory, "QnnHtp.dll");
-        if (!File.Exists(backend))
-        {
-            throw new TranscriptionException($"QnnHtp.dll fehlt neben TalkDrop.exe ({AppContext.BaseDirectory}).");
-        }
+        var backend = FindBackendPath("QnnHtp.dll")
+                      ?? throw new TranscriptionException($"QnnHtp.dll wurde nicht gefunden (gesucht in {AppContext.BaseDirectory} und Single-File-Entpackverzeichnis).");
 
         if (settings.SharedMemory)
         {
@@ -218,6 +215,40 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         }
 
         return LoadCore(modelDirectory, files, backend, settings, sharedMemory: false);
+    }
+
+    internal static string? FindBackendPath(string fileName)
+    {
+        var dirs = new List<string>();
+        if (!string.IsNullOrWhiteSpace(AppContext.BaseDirectory))
+        {
+            dirs.Add(AppContext.BaseDirectory);
+        }
+
+        if (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") is string nativeDirs)
+        {
+            foreach (var dir in nativeDirs.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                dirs.Add(dir);
+            }
+        }
+
+        var exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (!string.IsNullOrWhiteSpace(exeDir))
+        {
+            dirs.Add(exeDir);
+        }
+
+        foreach (var dir in dirs)
+        {
+            var candidate = Path.Combine(dir, fileName);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     private static QnnWhisperTranscriber LoadCore(string modelDirectory, NpuModelStore.ModelFiles files, string backend, NpuSettings settings, bool sharedMemory)
