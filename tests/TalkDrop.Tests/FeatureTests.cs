@@ -92,6 +92,42 @@ public class UpdateCheckerTests
     [InlineData("nonsense", "0.2.0", false)]
     public void IsNewer(string tag, string current, bool expected) =>
         Assert.Equal(expected, UpdateChecker.IsNewer(tag, current));
+
+    [Fact]
+    public void AssetNameFor_MatchesArchitecture()
+    {
+        Assert.Equal("TalkDrop-win-arm64.exe", UpdateChecker.AssetNameFor(System.Runtime.InteropServices.Architecture.Arm64));
+        Assert.Equal("TalkDrop-win-x64.exe", UpdateChecker.AssetNameFor(System.Runtime.InteropServices.Architecture.X64));
+    }
+
+    [Fact]
+    public void ParseExpectedSha256_FindsMatchingAsset()
+    {
+        var armHash = new string('a', 64);
+        var x64Hash = new string('b', 64);
+        var content = $"{armHash}  TalkDrop-win-arm64.exe\n{x64Hash} *TalkDrop-win-x64.exe\n";
+
+        Assert.Equal(armHash, UpdateChecker.ParseExpectedSha256(content, "TalkDrop-win-arm64.exe"));
+        Assert.Equal(x64Hash, UpdateChecker.ParseExpectedSha256(content, "TalkDrop-win-x64.exe"));
+        Assert.Null(UpdateChecker.ParseExpectedSha256(content, "other.exe"));
+    }
+
+    [Fact]
+    public void VerifySha256_ChecksFileDigest()
+    {
+        var tmp = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tmp, "talkdrop-update-test");
+            var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(tmp))).ToLowerInvariant();
+            Assert.True(AppUpdater.VerifySha256(tmp, expected));
+            Assert.False(AppUpdater.VerifySha256(tmp, new string('0', 64)));
+        }
+        finally
+        {
+            File.Delete(tmp);
+        }
+    }
 }
 
 public class DictationStyleTests

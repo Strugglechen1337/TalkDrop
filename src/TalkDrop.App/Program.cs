@@ -24,6 +24,9 @@ internal static class Program
             return ScreenshotRenderer.Render(args[1]);
         }
 
+        // When launched by the self-updater, wait for the previous instance to release the mutex.
+        AppUpdater.WaitForPreviousProcess(args);
+
         // Single instance per user session
         using var mutex = new Mutex(initiallyOwned: true, @"Local\TalkDrop.SingleInstance", out var isNew);
         if (!isNew)
@@ -32,6 +35,8 @@ internal static class Program
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return 1;
         }
+
+        AppUpdater.CleanupOldFiles();
 
         var firstRun = !File.Exists(AppPaths.ConfigFile);
         var config = TalkDrop.Core.Config.ConfigStore.Load();

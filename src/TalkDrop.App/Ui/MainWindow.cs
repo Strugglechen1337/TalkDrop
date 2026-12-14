@@ -88,6 +88,11 @@ internal sealed class MainWindow : Form
     private readonly CheckBox _overlay = Theme.Check("Status-Anzeige unten am Bildschirm während Aufnahme/Transkription");
     private readonly CheckBox _sounds = Theme.Check("Kurze Töne bei Start/Stopp");
     private readonly CheckBox _autostart = Theme.Check("Mit Windows starten (nur für diesen Benutzer, ohne Admin)");
+
+    // ---- info / updater
+    private readonly Label _infoUpdateLabel = Theme.MakeLabel("Du nutzt die aktuelle Version.", Theme.Body, Theme.Muted, CardWidth - 60);
+    private Button? _installUpdateBtn;
+    private Button? _checkUpdateBtn;
     private readonly CheckBox _updates = Theme.Check("Beim Start auf neue Versionen prüfen (GitHub)");
     private readonly ComboBox _theme = Theme.Combo("Wie Windows", "Hell", "Dunkel");
     private readonly NumericUpDown _historySize = Theme.Number(0, 200, 5);
@@ -553,13 +558,24 @@ internal sealed class MainWindow : Form
     private Control BuildInfo()
     {
         var root = PageRoot("Info", "Open Source unter MIT-Lizenz. Beiträge willkommen!");
-        var card = new Card("TalkDrop " + AppVersion, _app.UpdateInfo ?? "Du nutzt die aktuelle Version.", CardWidth);
-        card.Add(Theme.MakeLabel("Portable Diktier-App für Windows on ARM. Whisper lokal auf der Snapdragon-NPU oder per OpenAI/Gemini – ohne Admin-Rechte.", Theme.Body, Theme.Text, CardWidth - 60));
+        var card = new Card("TalkDrop " + AppVersion, null, CardWidth);
+        _infoUpdateLabel.Text = _app.UpdateInfo ?? "Du nutzt die aktuelle Version.";
+        card.Add(_infoUpdateLabel);
+        card.Add(Theme.MakeLabel("Portable Diktier-App für Windows. Whisper lokal auf der Snapdragon-NPU oder per OpenAI/Gemini – ohne Admin-Rechte.", Theme.Body, Theme.Text, CardWidth - 60));
         card.Add(Theme.MakeLabel($"Laufzeit: .NET {Environment.Version} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · {Environment.OSVersion.VersionString}", Theme.Small, Theme.Muted, CardWidth - 60));
+
+        _installUpdateBtn = Theme.Primary("Jetzt aktualisieren", async (_, _) => await _app.InstallUpdateAsync());
+        _installUpdateBtn.Visible = _app.UpdateAvailable;
+        _installUpdateBtn.Enabled = !_app.UpdateBusy;
+
+        _checkUpdateBtn = Theme.Secondary("Nach Updates suchen", async (_, _) => await _app.CheckForUpdatesManualAsync());
+        _checkUpdateBtn.Enabled = !_app.UpdateBusy;
+
         card.Add(ButtonRow(
-            Theme.Primary("GitHub öffnen", (_, _) => OpenUrl("https://github.com/Strugglechen1337/TalkDrop")),
+            _installUpdateBtn,
+            _checkUpdateBtn,
             Theme.Secondary("Releases", (_, _) => OpenUrl(_app.UpdateUrl ?? "https://github.com/Strugglechen1337/TalkDrop/releases")),
-            Theme.Secondary("Problem melden", (_, _) => OpenUrl("https://github.com/Strugglechen1337/TalkDrop/issues/new/choose"))));
+            Theme.Secondary("GitHub öffnen", (_, _) => OpenUrl("https://github.com/Strugglechen1337/TalkDrop"))));
         root.Controls.Add(card);
 
         var credits = new Card("Danksagungen", null, CardWidth);
@@ -613,6 +629,17 @@ internal sealed class MainWindow : Form
         _homeDictate.Text = state == AppState.Recording ? "⏹  Diktat stoppen" : "🎙  Diktat starten";
         _homeOpen.Text = _app.OpenModeActive ? "⏹  Offenen Modus beenden" : "👂  Offener Modus";
         _npuStatus.Text = _app.NpuStatus;
+        _infoUpdateLabel.Text = _app.UpdateInfo ?? "Du nutzt die aktuelle Version.";
+        if (_installUpdateBtn is not null)
+        {
+            _installUpdateBtn.Visible = _app.UpdateAvailable;
+            _installUpdateBtn.Enabled = !_app.UpdateBusy;
+        }
+
+        if (_checkUpdateBtn is not null)
+        {
+            _checkUpdateBtn.Enabled = !_app.UpdateBusy;
+        }
 
         _homeHistory.SuspendLayout();
         _homeHistory.Controls.Clear();

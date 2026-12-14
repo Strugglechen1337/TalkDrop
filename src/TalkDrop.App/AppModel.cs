@@ -39,6 +39,10 @@ internal interface IAppController
 
     string? UpdateUrl { get; }
 
+    bool UpdateAvailable { get; }
+
+    bool UpdateBusy { get; }
+
     event Action? Changed;
 
     void ToggleDictation();
@@ -48,6 +52,10 @@ internal interface IAppController
     void ApplyConfig();
 
     Task DownloadNpuModelAsync();
+
+    Task CheckForUpdatesManualAsync();
+
+    Task InstallUpdateAsync();
 
     void SuspendHotkeys(bool suspend);
 

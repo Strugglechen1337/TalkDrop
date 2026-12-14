@@ -41,10 +41,13 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     private readonly ToolStripMenuItem _engineMenu = new("Engine");
     private readonly ToolStripMenuItem _historyMenu = new("Verlauf");
     private readonly ToolStripMenuItem _downloadItem = new("NPU-Modell herunterladen");
+    private readonly ToolStripMenuItem _updateItem = new("Update installieren …") { Visible = false };
 
     private CancellationTokenSource _cts = new();
     private MainWindow? _window;
     private SpeechSegmenter? _segmenter;
+    private UpdateRelease? _pendingUpdate;
+    private bool _updateBusy;
     private DateTime _lastSpeech;
     private DateTime _errorUntil;
     private string _lastError = string.Empty;
@@ -73,6 +76,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         _dictateItem.Click += (_, _) => ToggleDictation();
         _openItem.Click += (_, _) => ToggleOpenMode();
         _downloadItem.Click += async (_, _) => await DownloadNpuModelAsync();
+        _updateItem.Click += async (_, _) => await InstallUpdateAsync();
 
         var menu = new ContextMenuStrip { Font = Theme.Body };
         menu.Items.Add(_statusItem);
@@ -84,12 +88,21 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         menu.Items.Add(_engineMenu);
         menu.Items.Add(_downloadItem);
         menu.Items.Add(_historyMenu);
+        menu.Items.Add(_updateItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Beenden", null, (_, _) => ExitThread());
         menu.Opening += (_, _) => RebuildHistoryMenu();
 
         _tray = new NotifyIcon { ContextMenuStrip = menu, Visible = true, Icon = TrayIcons.For(TrayState.Ready), Text = "TalkDrop" };
         _tray.DoubleClick += (_, _) => ShowMainWindow();
+        _tray.BalloonTipClicked += (_, _) =>
+        {
+            if (_pendingUpdate is not null)
+            {
+                ShowMainWindow();
+                _window?.Navigate("info");
+            }
+        };
 
         _hotkeys.Pressed += OnHotkey;
         _hotkeys.DictateReleased += OnDictateReleased;
@@ -135,6 +148,10 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     public string? UpdateInfo { get; private set; }
 
     public string? UpdateUrl { get; private set; }
+
+    public bool UpdateAvailable => _pendingUpdate?.DownloadUrl is not null;
+
+    public bool UpdateBusy => _updateBusy;
 
     public event Action? Changed;
 
@@ -811,12 +828,100 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         }
 
         await Task.Delay(TimeSpan.FromSeconds(8));
+        await CheckForUpdatesCoreAsync(notifyIfUpToDate: false);
+    }
+
+    public async Task CheckForUpdatesManualAsync()
+    {
+        if (_updateBusy)
+        {
+            return;
+        }
+
+        _updateBusy = true;
+        UpdateInfo = "Suche nach Updates …";
+        Changed?.Invoke();
+        try
+        {
+            await CheckForUpdatesCoreAsync(notifyIfUpToDate: true);
+        }
+        finally
+        {
+            _updateBusy = false;
+            Changed?.Invoke();
+        }
+    }
+
+    private async Task CheckForUpdatesCoreAsync(bool notifyIfUpToDate)
+    {
         var update = await UpdateChecker.CheckAsync(MainWindow.AppVersion, CancellationToken.None);
         if (update is { } u)
         {
+            _pendingUpdate = u;
             UpdateInfo = $"Version {u.Version} ist verfügbar (du hast {MainWindow.AppVersion}).";
             UpdateUrl = u.Url;
-            _tray.ShowBalloonTip(5000, "TalkDrop-Update", UpdateInfo, ToolTipIcon.Info);
+            _updateItem.Text = $"Update auf v{u.Version} installieren …";
+            _updateItem.Visible = u.DownloadUrl is not null;
+            _tray.ShowBalloonTip(5000, "TalkDrop-Update", UpdateInfo + " Klick zum Aktualisieren.", ToolTipIcon.Info);
+            Changed?.Invoke();
+        }
+        else if (notifyIfUpToDate)
+        {
+            _pendingUpdate = null;
+            _updateItem.Visible = false;
+            UpdateInfo = $"Du nutzt die aktuelle Version ({MainWindow.AppVersion}).";
+            Changed?.Invoke();
+        }
+    }
+
+    public async Task InstallUpdateAsync()
+    {
+        if (_updateBusy || _pendingUpdate is not { } release)
+        {
+            return;
+        }
+
+        _updateBusy = true;
+        _updateItem.Enabled = false;
+        var previousInfo = UpdateInfo;
+        UpdateInfo = $"Starte Update auf v{release.Version} …";
+        Changed?.Invoke();
+
+        try
+        {
+            if (_openMode)
+            {
+                StopOpenMode(flush: false);
+            }
+
+            if (_recorder.IsRecording)
+            {
+                CancelAll();
+            }
+
+            var progress = new Progress<string>(text =>
+            {
+                UpdateInfo = text;
+                _tray.Text = Truncate("TalkDrop – " + text);
+                Changed?.Invoke();
+            });
+
+            var staged = await AppUpdater.DownloadAndVerifyAsync(release, progress, CancellationToken.None);
+            UpdateInfo = "Installiere Update und starte TalkDrop neu …";
+            Changed?.Invoke();
+
+            AppUpdater.ApplyAndRestart(staged);
+            ExitThread();
+        }
+        catch (Exception ex)
+        {
+            UpdateInfo = previousInfo;
+            _updateItem.Enabled = true;
+            ShowError("Update fehlgeschlagen", ex);
+        }
+        finally
+        {
+            _updateBusy = false;
             Changed?.Invoke();
         }
     }

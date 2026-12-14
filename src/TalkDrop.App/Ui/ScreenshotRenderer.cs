@@ -94,6 +94,10 @@ internal static class ScreenshotRenderer
 
         public string? UpdateUrl => null;
 
+        public bool UpdateAvailable => false;
+
+        public bool UpdateBusy => false;
+
         public string NpuStatus => "Modell: whisper_small (Snapdragon X2 Elite)\nStatus: geladen, Zero-Copy aktiv\nOrdner: %LOCALAPPDATA%\\TalkDrop\\models\\npu";
 
         public event Action? Changed
@@ -115,6 +119,10 @@ internal static class ScreenshotRenderer
         }
 
         public Task DownloadNpuModelAsync() => Task.CompletedTask;
+
+        public Task CheckForUpdatesManualAsync() => Task.CompletedTask;
+
+        public Task InstallUpdateAsync() => Task.CompletedTask;
 
         public void SuspendHotkeys(bool suspend)
         {
