@@ -57,7 +57,8 @@
     "style": "normal",
     "provider": "openai",
     "openAiModel": "gpt-5.4-mini",
-    "geminiModel": "gemini-flash-latest"
+    "geminiModel": "gemini-flash-latest",
+    "claudeModel": "claude-haiku-5-5"
   },
   "keepAudio": false,
   "maxRecordingSeconds": 600,

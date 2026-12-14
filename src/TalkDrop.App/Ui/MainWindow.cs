@@ -48,13 +48,16 @@ internal sealed class MainWindow : Form
     private readonly TextBox _geminiModel = Theme.MakeTextBox(240);
     private readonly TextBox _geminiKey = Theme.MakeTextBox(330, password: true);
     private readonly Label _geminiTest = Theme.MakeLabel(string.Empty, Theme.Small, Theme.Muted);
+    private readonly TextBox _claudeKey = Theme.MakeTextBox(330, password: true);
+    private readonly Label _claudeTest = Theme.MakeLabel(string.Empty, Theme.Small, Theme.Muted);
     private readonly TextBox _vocabulary = MultiLine(96);
 
     // ---- styles & commands
     private readonly RadioButton[] _styleRadios = DictationStyles.All.Select(s => Radio(DictationStyles.Label(s))).ToArray();
-    private readonly ComboBox _ppProvider = Theme.Combo("OpenAI", "Gemini");
+    private readonly ComboBox _ppProvider = Theme.Combo("OpenAI", "Gemini", "Claude");
     private readonly TextBox _ppOpenAiModel = Theme.MakeTextBox(240);
     private readonly TextBox _ppGeminiModel = Theme.MakeTextBox(240);
+    private readonly TextBox _ppClaudeModel = Theme.MakeTextBox(240);
     private readonly TextBox _ppCustom = MultiLine(80);
     private readonly CheckBox _vcEnabled = Theme.Check("Sprachbefehle: „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“");
     private readonly CheckBox _vcPunct = Theme.Check("Gesprochene Satzzeichen umwandeln („Komma“, „Punkt“, „Fragezeichen“ …)");
@@ -418,6 +421,11 @@ internal sealed class MainWindow : Form
         gemini.Add(_geminiTest);
         root.Controls.Add(gemini);
 
+        var claude = new Card("Anthropic Claude (nur für Diktat-Stile)", "Kein Audio-Upload – nur für Stile wie „Korrigiert“, „E-Mail“ oder „Ticket“ in Kombination mit NPU/Cloud. Key unter console.anthropic.com.", CardWidth);
+        claude.Row("API-Key", _claudeKey, Theme.Secondary("Testen", async (_, _) => await TestKeyAsync(EngineIds.Claude, _claudeKey, _claudeTest)));
+        claude.Add(_claudeTest);
+        root.Controls.Add(claude);
+
         var vocab = new Card("Vokabular", "Ein Begriff pro Zeile. Hilft allen Engines bei der Schreibweise von Fachbegriffen.", CardWidth);
         vocab.Add(_vocabulary);
         root.Controls.Add(vocab);
@@ -437,10 +445,11 @@ internal sealed class MainWindow : Form
         styles.Row("Eigener Prompt", _ppCustom);
         root.Controls.Add(styles);
 
-        var provider = new Card("Sprachmodell für Stile", "Nutzt den API-Key der jeweiligen Engine (Seite „Engines & API-Keys“).", CardWidth);
+        var provider = new Card("Sprachmodell für Stile", "Nutzt den API-Key des jeweiligen Anbieters (Seite „Engines & API-Keys“).", CardWidth);
         provider.Row("Anbieter", _ppProvider);
         provider.Row("OpenAI-Modell", _ppOpenAiModel);
         provider.Row("Gemini-Modell", _ppGeminiModel);
+        provider.Row("Claude-Modell", _ppClaudeModel);
         root.Controls.Add(provider);
 
         var commands = new Card("Sprachbefehle", "Werden lokal umgesetzt, auch ohne Stil.", CardWidth);
@@ -701,8 +710,10 @@ internal sealed class MainWindow : Form
         _geminiModel.Text = c.Gemini.Model;
         _openAiKey.Text = string.Empty;
         _geminiKey.Text = string.Empty;
+        _claudeKey.Text = string.Empty;
         _openAiKey.PlaceholderText = _app.Secrets.Has(EngineIds.OpenAi) ? "•••••••• gespeichert (leer lassen = behalten)" : "sk-…";
         _geminiKey.PlaceholderText = _app.Secrets.Has(EngineIds.Gemini) ? "•••••••• gespeichert (leer lassen = behalten)" : "AIza…";
+        _claudeKey.PlaceholderText = _app.Secrets.Has(EngineIds.Claude) ? "•••••••• gespeichert (leer lassen = behalten)" : "sk-ant-…";
         _vocabulary.Text = string.Join(Environment.NewLine, c.Vocabulary);
 
         var styleIndex = Math.Max(0, Array.IndexOf(DictationStyles.All, c.PostProcess.Style));
@@ -711,9 +722,15 @@ internal sealed class MainWindow : Form
             _styleRadios[i].Checked = i == styleIndex;
         }
 
-        _ppProvider.SelectedIndex = c.PostProcess.Provider == EngineIds.Gemini ? 1 : 0;
+        _ppProvider.SelectedIndex = c.PostProcess.Provider switch
+        {
+            EngineIds.Gemini => 1,
+            EngineIds.Claude => 2,
+            _ => 0,
+        };
         _ppOpenAiModel.Text = c.PostProcess.OpenAiModel;
         _ppGeminiModel.Text = c.PostProcess.GeminiModel;
+        _ppClaudeModel.Text = c.PostProcess.ClaudeModel;
         _ppCustom.Text = c.PostProcess.CustomPrompt;
         _vcEnabled.Checked = c.VoiceCommands.Enabled;
         _vcPunct.Checked = c.VoiceCommands.SpokenPunctuation;
@@ -835,11 +852,22 @@ internal sealed class MainWindow : Form
             _app.Secrets.Set(EngineIds.Gemini, _geminiKey.Text.Trim());
         }
 
+        if (!string.IsNullOrWhiteSpace(_claudeKey.Text))
+        {
+            _app.Secrets.Set(EngineIds.Claude, _claudeKey.Text.Trim());
+        }
+
         var styleIndex = Array.FindIndex(_styleRadios, r => r.Checked);
         c.PostProcess.Style = DictationStyles.All[Math.Max(0, styleIndex)];
-        c.PostProcess.Provider = _ppProvider.SelectedIndex == 1 ? EngineIds.Gemini : EngineIds.OpenAi;
+        c.PostProcess.Provider = _ppProvider.SelectedIndex switch
+        {
+            1 => EngineIds.Gemini,
+            2 => EngineIds.Claude,
+            _ => EngineIds.OpenAi,
+        };
         c.PostProcess.OpenAiModel = string.IsNullOrWhiteSpace(_ppOpenAiModel.Text) ? new PostProcessSettings().OpenAiModel : _ppOpenAiModel.Text.Trim();
         c.PostProcess.GeminiModel = string.IsNullOrWhiteSpace(_ppGeminiModel.Text) ? new PostProcessSettings().GeminiModel : _ppGeminiModel.Text.Trim();
+        c.PostProcess.ClaudeModel = string.IsNullOrWhiteSpace(_ppClaudeModel.Text) ? new PostProcessSettings().ClaudeModel : _ppClaudeModel.Text.Trim();
         c.PostProcess.CustomPrompt = _ppCustom.Text.Trim();
         c.VoiceCommands.Enabled = _vcEnabled.Checked;
         c.VoiceCommands.SpokenPunctuation = _vcPunct.Checked;

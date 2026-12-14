@@ -54,8 +54,14 @@ public static class TextRewriter
         var key = secrets.Get(settings.Provider);
         if (string.IsNullOrWhiteSpace(key))
         {
+            var providerName = settings.Provider switch
+            {
+                EngineIds.Gemini => "Gemini",
+                EngineIds.Claude => "Claude",
+                _ => "OpenAI",
+            };
             throw new InvalidOperationException(
-                $"Für den Stil „{DictationStyles.Label(settings.Style)}“ fehlt ein {(settings.Provider == EngineIds.Gemini ? "Gemini" : "OpenAI")}-API-Key.");
+                $"Für den Stil „{DictationStyles.Label(settings.Style)}“ fehlt ein {providerName}-API-Key.");
         }
 
         var system = BaseRules + " " + instruction;
@@ -63,9 +69,13 @@ public static class TextRewriter
         {
             system += " Korrekte Schreibweise von Fachbegriffen: " + string.Join(", ", vocabulary) + ".";
         }
-        var result = settings.Provider == EngineIds.Gemini
-            ? await GeminiAsync(system, text, settings.GeminiModel, key, ct).ConfigureAwait(false)
-            : await OpenAiAsync(system, text, settings, key, ct).ConfigureAwait(false);
+
+        var result = settings.Provider switch
+        {
+            EngineIds.Gemini => await GeminiAsync(system, text, settings.GeminiModel, key, ct).ConfigureAwait(false),
+            EngineIds.Claude => await ClaudeAsync(system, text, settings, key, ct).ConfigureAwait(false),
+            _ => await OpenAiAsync(system, text, settings, key, ct).ConfigureAwait(false),
+        };
 
         return string.IsNullOrWhiteSpace(result) ? text : StripFences(result.Trim());
     }
@@ -129,6 +139,55 @@ public static class TextRewriter
             foreach (var part in parts.EnumerateArray())
             {
                 if (part.TryGetProperty("text", out var t))
+                {
+                    sb.Append(t.GetString());
+                }
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static async Task<string> ClaudeAsync(string system, string text, PostProcessSettings settings, string key, CancellationToken ct)
+    {
+        var payload = new
+        {
+            model = settings.ClaudeModel,
+            max_tokens = 2048,
+            system,
+            messages = new object[]
+            {
+                new { role = "user", content = text },
+            },
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, settings.ClaudeEndpoint)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"),
+        };
+        request.Headers.Add("x-api-key", key);
+        request.Headers.Add("anthropic-version", "2023-06-01");
+
+        using var response = await Http.Shared.SendAsync(request, ct).ConfigureAwait(false);
+        var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"Claude HTTP {(int)response.StatusCode}: {ErrorMessage(body)}");
+        }
+
+        return ParseClaudeResponse(body);
+    }
+
+    public static string ParseClaudeResponse(string body)
+    {
+        using var doc = JsonDocument.Parse(body);
+        var sb = new StringBuilder();
+        if (doc.RootElement.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var block in content.EnumerateArray())
+            {
+                if (block.TryGetProperty("type", out var type) && type.GetString() == "text"
+                    && block.TryGetProperty("text", out var t))
                 {
                     sb.Append(t.GetString());
                 }

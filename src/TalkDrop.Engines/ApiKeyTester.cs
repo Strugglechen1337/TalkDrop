@@ -26,6 +26,12 @@ public static class ApiKeyTester
                 request = new HttpRequestMessage(HttpMethod.Get, config.Gemini.Endpoint.TrimEnd('/'));
                 request.Headers.Add("x-goog-api-key", apiKey.Trim());
                 break;
+            case EngineIds.Claude:
+                var claudeEndpoint = new Uri(config.PostProcess.ClaudeEndpoint);
+                request = new HttpRequestMessage(HttpMethod.Get, new Uri(claudeEndpoint, "/v1/models"));
+                request.Headers.Add("x-api-key", apiKey.Trim());
+                request.Headers.Add("anthropic-version", "2023-06-01");
+                break;
             default:
                 return (false, $"Engine '{engine}' braucht keinen Key.");
         }

@@ -198,16 +198,22 @@ public sealed class PostProcessSettings
     /// <summary>"normal" (no rewrite), "corrected", "ticket", "mail", "bullets", "custom".</summary>
     public string Style { get; set; } = DictationStyles.Normal;
 
-    /// <summary>"openai" or "gemini" – uses the API key of that engine.</summary>
+    /// <summary>"openai", "gemini" or "claude" – uses the API key of that provider.</summary>
     public string Provider { get; set; } = EngineIds.OpenAi;
 
     public const string DefaultOpenAiModel = "gpt-5.4-mini";
+
+    public const string DefaultClaudeModel = "claude-haiku-5-5";
 
     public string OpenAiModel { get; set; } = DefaultOpenAiModel;
 
     public string OpenAiEndpoint { get; set; } = "https://api.openai.com/v1/chat/completions";
 
     public string GeminiModel { get; set; } = "gemini-flash-latest";
+
+    public string ClaudeModel { get; set; } = DefaultClaudeModel;
+
+    public string ClaudeEndpoint { get; set; } = "https://api.anthropic.com/v1/messages";
 
     public string CustomPrompt { get; set; } =
         "Formuliere den diktierten Text sauber und professionell auf Deutsch. Behalte alle Fakten bei, erfinde nichts.";
@@ -245,6 +251,7 @@ public static class EngineIds
 {
     public const string OpenAi = "openai";
     public const string Gemini = "gemini";
+    public const string Claude = "claude";
     public const string Local = "local";
     public const string Npu = "npu";
 }

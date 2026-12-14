@@ -173,6 +173,26 @@ public class DictationStyleTests
         Assert.Equal(expectedModel, cfg.PostProcess.OpenAiModel);
     }
 
+    [Fact]
+    public void ParseClaudeResponse_ExtractsTextBlocks()
+    {
+        var json = """
+            {"id":"msg_1","type":"message","content":[{"type":"thinking","thinking":"..."},{"type":"text","text":"Hallo "},{"type":"text","text":"Welt."}]}
+            """;
+
+        Assert.Equal("Hallo Welt.", TextRewriter.ParseClaudeResponse(json));
+    }
+
+    [Fact]
+    public async Task Claude_MissingKey_ThrowsHelpfulMessage()
+    {
+        var settings = new PostProcessSettings { Style = DictationStyles.Corrected, Provider = EngineIds.Claude };
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            TextRewriter.RewriteAsync("hallo", settings, new NoSecrets(), CancellationToken.None));
+
+        Assert.Contains("Claude-API-Key", ex.Message);
+    }
+
     private sealed class NoSecrets : TalkDrop.Core.Security.ISecretProvider
     {
         public string? Get(string name) => null;
