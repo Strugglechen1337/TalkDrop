@@ -21,6 +21,7 @@ internal sealed class RecordingOverlay : Form
     private AppState _state = AppState.Idle;
     private string _text = string.Empty;
     private string? _preview;
+    private bool _cloudActive;
     private bool _toastActive;
     private string _toastText = string.Empty;
     private Color _toastAccent = Color.FromArgb(129, 140, 248);
@@ -173,13 +174,14 @@ internal sealed class RecordingOverlay : Form
         }
     }
 
-    public void ShowState(AppState state, string text, Func<float>? levelSource)
+    public void ShowState(AppState state, string text, Func<float>? levelSource, bool isCloud = false)
     {
         if (state is AppState.Idle or AppState.Error)
         {
             _timer.Stop();
             ShowPreview(null);
             _state = state;
+            _cloudActive = false;
             if (!_toastActive)
             {
                 Hide();
@@ -200,6 +202,7 @@ internal sealed class RecordingOverlay : Form
         _state = state;
         _text = text;
         _levelSource = levelSource;
+        _cloudActive = isCloud;
 
         var size = ComputeSize();
         if (Size != size)
@@ -283,10 +286,18 @@ internal sealed class RecordingOverlay : Form
         }
 
         var color = Theme.StateColor(_state);
-        var pulse = (float)(0.6 + 0.4 * Math.Sin((DateTime.Now - _since).TotalMilliseconds / 250.0));
-        using (var halo = new SolidBrush(Color.FromArgb((int)(110 * pulse), color)))
-        using (var dot = new SolidBrush(color))
+        var ms = (DateTime.Now - _since).TotalMilliseconds;
+        var pulse = (float)(0.6 + 0.4 * Math.Sin(ms / 250.0));
+        if (_cloudActive)
         {
+            var floatY = (float)(Math.Sin(ms / 320.0) * 2.0);
+            var cloudColor = Theme.OverlayWaveStart ?? Color.FromArgb(56, 189, 248);
+            DrawPulsingCloud(g, 25f, band / 2f + floatY, cloudColor, pulse);
+        }
+        else
+        {
+            using var halo = new SolidBrush(Color.FromArgb((int)(110 * pulse), color));
+            using var dot = new SolidBrush(color);
             g.FillEllipse(halo, 14, band / 2f - 11, 22, 22);
             g.FillEllipse(dot, 19, band / 2f - 6, 12, 12);
         }
@@ -329,6 +340,21 @@ internal sealed class RecordingOverlay : Form
                 g.FillPath(bar, barPath);
             }
         }
+    }
+
+    private static void DrawPulsingCloud(Graphics g, float cx, float cy, Color color, float pulse)
+    {
+        // Soft pulsing cloud aura + crisp vector cloud silhouette (signals active cloud API work).
+        using (var glow = new SolidBrush(Color.FromArgb((int)(75 * pulse), color)))
+        {
+            g.FillEllipse(glow, cx - 15f, cy - 11f, 30f, 22f);
+        }
+
+        using var fill = new SolidBrush(color);
+        g.FillEllipse(fill, cx - 10f, cy - 2f, 9f, 9f);
+        g.FillEllipse(fill, cx - 5f, cy - 8f, 11f, 11f);
+        g.FillEllipse(fill, cx + 2f, cy - 3f, 8.5f, 8.5f);
+        g.FillRectangle(fill, cx - 5.5f, cy + 1f, 12f, 6f);
     }
 
     protected override void Dispose(bool disposing)

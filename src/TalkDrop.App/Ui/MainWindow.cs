@@ -107,8 +107,9 @@ internal sealed class MainWindow : Form
     private readonly Label _homeState = Theme.MakeLabel(string.Empty, Theme.Big);
     private readonly Label _homeDetail = Theme.MakeLabel(string.Empty, Theme.Body, Theme.Muted, CardWidth - 60);
     private readonly Label _homeStyle = Theme.MakeLabel(string.Empty, Theme.BodyBold, Theme.Accent);
+    private readonly ComboBox _homeEnginePicker = Theme.Combo("NPU (lokal)", "OpenAI (Cloud)", "Gemini (Cloud)");
     private readonly ComboBox _homeStylePicker = Theme.Combo(DictationStyles.All.Select(DictationStyles.Label).ToArray());
-    private bool _syncingHomeStyle;
+    private bool _syncingHomePickers;
     private readonly Button _homeDictate;
     private readonly Button _homeOpen;
     private readonly FlowLayoutPanel _homeHistory = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true };
@@ -148,6 +149,12 @@ internal sealed class MainWindow : Form
 
         _app.Changed += OnAppChanged;
         FormClosed += (_, _) => _app.Changed -= OnAppChanged;
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Theme.ApplyTitleBar(this);
     }
 
     public void Navigate(string key)
@@ -318,6 +325,9 @@ internal sealed class MainWindow : Form
         line.Controls.Add(_homeState);
         status.Add(line);
         status.Add(_homeDetail);
+        _homeEnginePicker.SelectedIndexChanged -= OnHomeEngineChanged;
+        _homeEnginePicker.SelectedIndexChanged += OnHomeEngineChanged;
+        status.Row("Engine", _homeEnginePicker, Hint("Schnellwechsel: " + DisplayHotkey(_app.Config.Hotkeys.CycleEngine)));
         _homeStylePicker.SelectedIndexChanged -= OnHomeStyleChanged;
         _homeStylePicker.SelectedIndexChanged += OnHomeStyleChanged;
         status.Row("Stil", _homeStylePicker, Hint("Schnellwechsel: " + DisplayHotkey(_app.Config.Hotkeys.CycleStyle)));
@@ -564,19 +574,26 @@ internal sealed class MainWindow : Form
 
     private Control BuildHistory()
     {
-        var root = PageRoot("Verlauf", "Doppelklick kopiert einen Eintrag in die Zwischenablage.");
+        var root = PageRoot("Verlauf", "Doppelklick kopiert den eingefügten Text. Rechtsklick oder Button kopiert auf Wunsch den Original-NPU-Text.");
         var card = new Card(width: CardWidth);
 
         _historyList.Columns.Clear();
-        _historyList.Columns.Add("Zeit", 70);
-        _historyList.Columns.Add("Engine", 70);
-        _historyList.Columns.Add("Dauer", 70);
-        _historyList.Columns.Add("Text", CardWidth - 44 - 230);
+        _historyList.Columns.Add("Zeit", 68);
+        _historyList.Columns.Add("Engine / Stil", 130);
+        _historyList.Columns.Add("Dauer", 62);
+        _historyList.Columns.Add("Text", CardWidth - 44 - 270);
         _historyList.DoubleClick -= OnHistoryCopy;
         _historyList.DoubleClick += OnHistoryCopy;
+
+        var ctx = new ContextMenuStrip { Font = Theme.Body };
+        ctx.Items.Add("Text kopieren", null, OnHistoryCopy);
+        ctx.Items.Add("Originaltext (ohne Stil) kopieren", null, OnHistoryCopyRaw);
+        _historyList.ContextMenuStrip = ctx;
+
         card.Add(_historyList);
         card.Add(ButtonRow(
             Theme.Secondary("Kopieren", OnHistoryCopy),
+            Theme.Secondary("Originaltext kopieren", OnHistoryCopyRaw),
             Theme.Secondary("Verlauf leeren", (_, _) => _app.ClearHistory())));
         root.Controls.Add(card);
         return root;
@@ -650,13 +667,29 @@ internal sealed class MainWindow : Form
             _ => "Bereit",
         };
         _homeDetail.Text = _app.StatusText;
+        var engineIdx = _app.Config.Engine switch
+        {
+            EngineIds.OpenAi => 1,
+            EngineIds.Gemini => 2,
+            _ => 0,
+        };
         var styleIdx = Math.Max(0, Array.IndexOf(DictationStyles.All, _app.Config.PostProcess.Style));
+        _syncingHomePickers = true;
+        if (_homeEnginePicker.SelectedIndex != engineIdx)
+        {
+            _homeEnginePicker.SelectedIndex = engineIdx;
+        }
+
         if (_homeStylePicker.SelectedIndex != styleIdx)
         {
-            _syncingHomeStyle = true;
             _homeStylePicker.SelectedIndex = styleIdx;
-            _syncingHomeStyle = false;
         }
+
+        _syncingHomePickers = false;
+
+        _engNpu.Checked = engineIdx == 0;
+        _engOpenAi.Checked = engineIdx == 1;
+        _engGemini.Checked = engineIdx == 2;
 
         for (var i = 0; i < _styleRadios.Length; i++)
         {
@@ -725,9 +758,25 @@ internal sealed class MainWindow : Form
         _npuVariantHint.Text = NpuModelStore.Variants[idx].Description;
     }
 
+    private void OnHomeEngineChanged(object? sender, EventArgs e)
+    {
+        if (_syncingHomePickers || _homeEnginePicker.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        var id = _homeEnginePicker.SelectedIndex switch
+        {
+            1 => EngineIds.OpenAi,
+            2 => EngineIds.Gemini,
+            _ => EngineIds.Npu,
+        };
+        _app.SwitchEngine(id);
+    }
+
     private void OnHomeStyleChanged(object? sender, EventArgs e)
     {
-        if (_syncingHomeStyle || _homeStylePicker.SelectedIndex < 0)
+        if (_syncingHomePickers || _homeStylePicker.SelectedIndex < 0)
         {
             return;
         }
@@ -743,6 +792,14 @@ internal sealed class MainWindow : Form
         if (_historyList.SelectedItems.Count > 0 && _historyList.SelectedItems[0].Tag is HistoryEntry entry)
         {
             Clipboard.SetText(entry.Text);
+        }
+    }
+
+    private void OnHistoryCopyRaw(object? sender, EventArgs e)
+    {
+        if (_historyList.SelectedItems.Count > 0 && _historyList.SelectedItems[0].Tag is HistoryEntry entry)
+        {
+            Clipboard.SetText(entry.RawText ?? entry.Text);
         }
     }
 

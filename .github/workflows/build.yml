@@ -14,8 +14,8 @@ jobs:
   test:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       - run: dotnet --version
@@ -30,9 +30,9 @@ jobs:
       matrix:
         rid: [win-arm64, win-x64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -72,7 +72,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item $exe "dist/TalkDrop-${{ matrix.rid }}.exe" -Force
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: TalkDrop-${{ matrix.rid }}
           path: dist/TalkDrop-${{ matrix.rid }}.exe
@@ -87,7 +87,7 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "TalkDrop-win-x64.exe exited with code $($p.ExitCode)" }
           Get-ChildItem $out | Format-Table Name, Length -AutoSize
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.rid == 'win-x64'
         with:
           name: screenshots
@@ -112,9 +112,9 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: TalkDrop-*
           path: release

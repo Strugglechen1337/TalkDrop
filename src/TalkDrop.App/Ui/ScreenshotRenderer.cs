@@ -118,6 +118,10 @@ internal static class ScreenshotRenderer
         {
         }
 
+        public void SwitchEngine(string engineId)
+        {
+        }
+
         public void PreviewOverlay(string themeMode)
         {
         }

@@ -676,6 +676,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             }
 
             text = VoiceCommands.Apply(text, Config.VoiceCommands.Enabled, Config.VoiceCommands.SpokenPunctuation);
+            var rawText = text;
+            var appliedStyle = false;
             if (Config.PostProcess.Style != DictationStyles.Normal)
             {
                 _rewriting = true;
@@ -686,6 +688,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
                     rewriteTimeout.CancelAfter(TimeSpan.FromSeconds(45));
                     var sw = Stopwatch.StartNew();
                     text = await TextRewriter.RewriteAsync(text, Config.PostProcess, Secrets, rewriteTimeout.Token, Config.Vocabulary);
+                    appliedStyle = true;
                     Log.Info($"Rewritten as {Config.PostProcess.Style} in {sw.ElapsedMilliseconds} ms");
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
@@ -715,7 +718,13 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
                 _openInserted++;
             }
 
-            AddHistory(new HistoryEntry(DateTime.Now, text.Trim(), EngineShort(result.EngineId), audioSeconds, result.Duration.TotalSeconds));
+            var engineBadge = appliedStyle
+                ? $"{EngineShort(result.EngineId)} · {DictationStyles.Label(Config.PostProcess.Style)}"
+                : EngineShort(result.EngineId);
+            var original = appliedStyle && !string.Equals(rawText.Trim(), text.Trim(), StringComparison.Ordinal)
+                ? rawText.Trim()
+                : null;
+            AddHistory(new HistoryEntry(DateTime.Now, text.Trim(), engineBadge, audioSeconds, result.Duration.TotalSeconds, original));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -984,7 +993,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         {
             State = AppState.Recording;
             StatusText = $"Aufnahme läuft ({engine}).";
-            overlayText = Config.PostProcess.Style == DictationStyles.Normal ? "Aufnahme" : $"Aufnahme · {DictationStyles.Label(Config.PostProcess.Style)}";
+            var recBase = Config.Engine == EngineIds.Npu ? "Aufnahme" : $"Aufnahme ({EngineShort(Config.Engine)})";
+            overlayText = Config.PostProcess.Style == DictationStyles.Normal ? recBase : $"{recBase} · {DictationStyles.Label(Config.PostProcess.Style)}";
             trayState = TrayState.Recording;
         }
         else if (_npuLoading)
@@ -1031,7 +1041,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
         if (Config.Ui.Overlay)
         {
-            _overlay.ShowState(State, overlayText, () => _recorder.Level);
+            var cloudWorking = _rewriting || (_transcribing > 0 && Config.Engine != EngineIds.Npu);
+            _overlay.ShowState(State, overlayText, () => _recorder.Level, isCloud: cloudWorking);
         }
         else
         {
@@ -1075,8 +1086,13 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         _window.Activate();
     }
 
-    private void SwitchEngine(string id)
+    public void SwitchEngine(string id)
     {
+        if (!EngineOrder.Contains(id))
+        {
+            return;
+        }
+
         Config.Engine = id;
         ConfigStore.Save(Config);
         ApplyConfig();

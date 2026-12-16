@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 
 namespace TalkDrop.App.Ui;
 
@@ -371,4 +372,36 @@ internal static class Theme
             g.FillPath(barBrush, bar);
         }
     }
+
+    /// <summary>Styles the native Windows title bar to match the active dark/neon theme (Windows 10/11).</summary>
+    public static void ApplyTitleBar(Form form)
+    {
+        if (!form.IsHandleCreated)
+        {
+            return;
+        }
+
+        try
+        {
+            var dark = IsDark ? 1 : 0;
+            DwmSetWindowAttribute(form.Handle, 20, ref dark, sizeof(int)); // DWMWA_USE_IMMERSIVE_DARK_MODE
+
+            if (IsDark)
+            {
+                var caption = ToColorRef(Sidebar);
+                var text = ToColorRef(Text);
+                DwmSetWindowAttribute(form.Handle, 35, ref caption, sizeof(int)); // DWMWA_CAPTION_COLOR (Win11)
+                DwmSetWindowAttribute(form.Handle, 36, ref text, sizeof(int));    // DWMWA_TEXT_COLOR (Win11)
+            }
+        }
+        catch
+        {
+            // Ignore on older Windows builds.
+        }
+    }
+
+    private static int ToColorRef(Color c) => c.R | (c.G << 8) | (c.B << 16);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 }
