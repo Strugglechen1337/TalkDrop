@@ -33,6 +33,7 @@ internal sealed class MainWindow : Form
     private readonly HotkeyBox _hkPaste = new();
     private readonly HotkeyBox _hkCycle = new();
     private readonly HotkeyBox _hkStyle = new();
+    private readonly HotkeyBox _hkRewrite = new();
     private readonly HotkeyBox _hkShow = new();
     private readonly RadioButton _modePtt = Radio("Halten zum Sprechen (Push-to-Talk)");
     private readonly RadioButton _modeToggle = Radio("Einmal drücken = Start, nochmal = Stopp");
@@ -134,7 +135,7 @@ internal sealed class MainWindow : Form
         _homeDictate = Theme.Primary("🎙  Diktat starten", (_, _) => _app.ToggleDictation());
         _homeOpen = Theme.Secondary("👂  Offener Modus", (_, _) => _app.ToggleOpenMode());
 
-        foreach (var box in new[] { _hkDictate, _hkOpen, _hkCancel, _hkPaste, _hkCycle, _hkStyle, _hkShow })
+        foreach (var box in new[] { _hkDictate, _hkOpen, _hkCancel, _hkPaste, _hkCycle, _hkStyle, _hkRewrite, _hkShow })
         {
             box.CaptureStateChanged += capturing => _app.SuspendHotkeys(capturing);
         }
@@ -339,6 +340,7 @@ internal sealed class MainWindow : Form
         AddHotkeyLine(keys, "Letzten Text einfügen", _app.Config.Hotkeys.PasteLast, string.Empty);
         AddHotkeyLine(keys, "Engine wechseln", _app.Config.Hotkeys.CycleEngine, "NPU → OpenAI → Gemini");
         AddHotkeyLine(keys, "Stil wechseln", _app.Config.Hotkeys.CycleStyle, "Normal → Korrigiert → Ticket …");
+        AddHotkeyLine(keys, "Auswahl umformulieren", _app.Config.Hotkeys.RewriteSelection, "markierten Text mit Stil korrigieren");
         AddHotkeyLine(keys, "Fenster öffnen", _app.Config.Hotkeys.ShowWindow, string.Empty);
         keys.Add(Theme.Secondary("Hotkeys ändern", (_, _) => Navigate("hotkeys")));
         root.Controls.Add(keys);
@@ -375,6 +377,7 @@ internal sealed class MainWindow : Form
         more.Row("Letzten Text einfügen", _hkPaste);
         more.Row("Engine wechseln", _hkCycle);
         more.Row("Stil wechseln", _hkStyle, Hint("Normal → Korrigiert → Ticket → …"));
+        more.Row("Auswahl umformulieren", _hkRewrite, Hint("markierten Text per aktivem Stil (bei Normal: Korrigiert)"));
         more.Row("Fenster öffnen", _hkShow);
         more.Add(Theme.Secondary("Standardwerte", (_, _) =>
         {
@@ -385,6 +388,7 @@ internal sealed class MainWindow : Form
             _hkPaste.Value = defaults.Hotkeys.PasteLast;
             _hkCycle.Value = defaults.Hotkeys.CycleEngine;
             _hkStyle.Value = defaults.Hotkeys.CycleStyle;
+            _hkRewrite.Value = defaults.Hotkeys.RewriteSelection;
             _hkShow.Value = defaults.Hotkeys.ShowWindow;
             _modePtt.Checked = true;
         }));
@@ -727,6 +731,7 @@ internal sealed class MainWindow : Form
         _hkPaste.Value = c.Hotkeys.PasteLast;
         _hkCycle.Value = c.Hotkeys.CycleEngine;
         _hkStyle.Value = c.Hotkeys.CycleStyle;
+        _hkRewrite.Value = c.Hotkeys.RewriteSelection;
         _hkShow.Value = c.Hotkeys.ShowWindow;
         _modePtt.Checked = c.Mode != RecordingModes.Toggle;
         _modeToggle.Checked = c.Mode == RecordingModes.Toggle;
@@ -837,7 +842,7 @@ internal sealed class MainWindow : Form
         var boxes = new (HotkeyBox Box, string Name)[]
         {
             (_hkDictate, "Diktat"), (_hkOpen, "Offener Modus"), (_hkCancel, "Abbrechen"), (_hkPaste, "Letzten Text einfügen"),
-            (_hkCycle, "Engine wechseln"), (_hkStyle, "Stil wechseln"), (_hkShow, "Fenster öffnen"),
+            (_hkCycle, "Engine wechseln"), (_hkStyle, "Stil wechseln"), (_hkRewrite, "Auswahl umformulieren"), (_hkShow, "Fenster öffnen"),
         };
 
         if (string.IsNullOrWhiteSpace(_hkDictate.Value))
@@ -864,6 +869,7 @@ internal sealed class MainWindow : Form
         c.Hotkeys.PasteLast = _hkPaste.Value;
         c.Hotkeys.CycleEngine = _hkCycle.Value;
         c.Hotkeys.CycleStyle = _hkStyle.Value;
+        c.Hotkeys.RewriteSelection = _hkRewrite.Value;
         c.Hotkeys.ShowWindow = _hkShow.Value;
 
         c.Engine = _engOpenAi.Checked ? EngineIds.OpenAi : _engGemini.Checked ? EngineIds.Gemini : EngineIds.Npu;

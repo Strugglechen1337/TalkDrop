@@ -246,6 +246,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         AddOptional(actions, HotkeyAction.CycleEngine, Config.Hotkeys.CycleEngine);
         AddOptional(actions, HotkeyAction.ShowWindow, Config.Hotkeys.ShowWindow);
         AddOptional(actions, HotkeyAction.CycleStyle, Config.Hotkeys.CycleStyle);
+        AddOptional(actions, HotkeyAction.RewriteSelection, Config.Hotkeys.RewriteSelection);
         HotkeyDefinition.TryParseOptional(Config.Hotkeys.Cancel, out var cancel, out _);
 
         _hotkeyErrors.AddRange(_hotkeys.Apply(actions, pushToTalk, cancel));
@@ -374,6 +375,9 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
                 var styles = DictationStyles.All;
                 var nextStyle = styles[(Array.IndexOf(styles, Config.PostProcess.Style) + 1) % styles.Length];
                 SwitchStyle(nextStyle);
+                break;
+            case HotkeyAction.RewriteSelection:
+                _ = RewriteSelectionAsync();
                 break;
         }
     }
@@ -965,11 +969,12 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             overlayText = "Lädt NPU-Modell …";
             trayState = TrayState.Transcribing;
         }
-        else if (_transcribing > 0)
+        else if (_transcribing > 0 || _rewriting)
         {
             State = AppState.Transcribing;
-            StatusText = _rewriting ? $"Formuliere als {DictationStyles.Label(Config.PostProcess.Style)} …" : $"Transkribiert mit {engine} …";
-            overlayText = _rewriting ? $"Formuliere als {DictationStyles.Label(Config.PostProcess.Style)} …" : "Transkribiert …";
+            var styleLabel = DictationStyles.Label(_transcribing == 0 ? EffectiveRewriteStyle(Config.PostProcess.Style) : Config.PostProcess.Style);
+            StatusText = _rewriting ? $"Formuliere als {styleLabel} …" : $"Transkribiert mit {engine} …";
+            overlayText = _rewriting ? $"Formuliere als {styleLabel} …" : "Transkribiert …";
             trayState = TrayState.Transcribing;
         }
         else if (DateTime.Now < _errorUntil)
@@ -1050,6 +1055,81 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         Config.Engine = id;
         ConfigStore.Save(Config);
         ApplyConfig();
+    }
+
+    internal static string EffectiveRewriteStyle(string activeStyle) =>
+        activeStyle == DictationStyles.Normal ? DictationStyles.Corrected : activeStyle;
+
+    private async Task RewriteSelectionAsync()
+    {
+        if (_recorder.IsRecording || _transcribing > 0 || _rewriting)
+        {
+            return;
+        }
+
+        string? selected;
+        try
+        {
+            selected = await TextInserter.CaptureSelectionAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowError("Auswahl konnte nicht gelesen werden", ex);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(selected))
+        {
+            _overlay.ShowToast("Kein Text markiert", Color.FromArgb(148, 163, 184), durationMs: 1600);
+            return;
+        }
+
+        var style = EffectiveRewriteStyle(Config.PostProcess.Style);
+        var rewriteSettings = new PostProcessSettings
+        {
+            Enabled = true,
+            Style = style,
+            Provider = Config.PostProcess.Provider,
+            OpenAiModel = Config.PostProcess.OpenAiModel,
+            OpenAiEndpoint = Config.PostProcess.OpenAiEndpoint,
+            GeminiModel = Config.PostProcess.GeminiModel,
+            ClaudeModel = Config.PostProcess.ClaudeModel,
+            ClaudeEndpoint = Config.PostProcess.ClaudeEndpoint,
+            CustomPrompt = Config.PostProcess.CustomPrompt,
+        };
+
+        _rewriting = true;
+        _hotkeys.SetCancelActive(true);
+        UpdateState();
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(45));
+            var rewritten = await TextRewriter.RewriteAsync(selected, rewriteSettings, Secrets, timeout.Token, Config.Vocabulary);
+            if (string.IsNullOrWhiteSpace(rewritten) || timeout.IsCancellationRequested)
+            {
+                return;
+            }
+
+            Log.Info($"Rewrote selection ({selected.Length} -> {rewritten.Length} chars) as {style} in {sw.ElapsedMilliseconds} ms");
+            await InsertSafeAsync(rewritten);
+            AddHistory(new HistoryEntry(DateTime.Now, rewritten, $"Auswahl · {DictationStyles.Label(style)}", 0, sw.Elapsed.TotalSeconds));
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Info("Selection rewrite cancelled");
+        }
+        catch (Exception ex)
+        {
+            ShowError("Auswahl konnte nicht umformuliert werden", ex);
+        }
+        finally
+        {
+            _rewriting = false;
+            _hotkeys.SetCancelActive(_recorder.IsRecording || _transcribing > 0);
+            UpdateState();
+        }
     }
 
     public void SwitchStyle(string style)

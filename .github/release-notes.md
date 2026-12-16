@@ -1,9 +1,9 @@
-Komfort-Release für TalkDrop – schnelleres und sichtbareres Umschalten von **Diktat-Stilen** und **Engines**.
+Feature-Release für TalkDrop – jetzt mit **„Markierten Text umformulieren“** per globalem Hotkey.
 
-## Neu in v0.6.0
-- **Overlay-Aufleuchten beim Umschalten (`Strg + Alt + M` / `Strg + Alt + E`):** Statt einer leicht übersehenen Windows-Benachrichtigung blendet TalkDrop unten in der Bildschirmmitte für ca. 1,8 s eine kompakte Pill mit dem neuen Stil bzw. der Engine + Fortschrittspunkten (`● ○ ○ ○ ○ ○`) ein – ganz ohne Fokus-Verlust und auch im „Bitte nicht stören“-Modus sichtbar.
-- **Stil-Untermenü im Tray-Icon:** Rechtsklick aufs Tray-Icon → **Stil** → alle 6 Stile direkt per 1 Klick umschalten (mit Häkchen am aktiven Stil).
-- **Schnell-Umschalter auf der Startseite („Übersicht“):** Der aktive Stil lässt sich direkt in der Status-Karte umschalten, ohne erst auf *Stile & Befehle* zu wechseln.
+## Neu in v0.7.0
+- **Auswahl umformulieren (`Strg + Alt + R`):** Markierten Text in Outlook, Teams, Browser oder Ticketsystem direkt mit dem aktiven Stil (*Korrigiert*, *E-Mail*, *Ticket-Eintrag*, *Stichpunkte*, *Eigener Prompt*) umformulieren und an Ort und Stelle ersetzen – ganz ohne neu zu sprechen.
+- **Smart-Fallback:** Steht der Stil auf *Normal*, nutzt `Strg + Alt + R` automatisch **Korrigiert**.
+- **Sicher & schonend:** Deine bestehende Zwischenablage bleibt erhalten; ist nichts markiert, zeigt das Overlay kurz *„Kein Text markiert“*. Schlägt ein API-Aufruf fehl, bleibt dein markierter Text unangetastet.
 
 ## Update & Download
 - **Per eingebautem Updater:** In TalkDrop auf **Info → „Nach Updates suchen“ → „Jetzt aktualisieren“** (oder im Tray-Menü) klicken.

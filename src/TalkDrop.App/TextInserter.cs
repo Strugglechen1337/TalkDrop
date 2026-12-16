@@ -36,6 +36,68 @@ internal static class TextInserter
         }
     }
 
+    /// <summary>
+    /// Captures the currently selected text in the foreground window via Ctrl+C while preserving
+    /// any previous text on the clipboard. Returns null if nothing is selected.
+    /// </summary>
+    public static async Task<string?> CaptureSelectionAsync()
+    {
+        await WaitForModifiersReleasedAsync(TimeSpan.FromSeconds(3));
+
+        var previous = TryReadText();
+        await TryClearClipboardAsync();
+        await Task.Delay(40);
+
+        Send(Key(VkControl, false), Key(VkC, false), Key(VkC, true), Key(VkControl, true));
+
+        string? captured = null;
+        for (var i = 0; i < 12; i++)
+        {
+            await Task.Delay(25);
+            captured = TryReadText();
+            if (!string.IsNullOrEmpty(captured))
+            {
+                break;
+            }
+        }
+
+        if (previous is not null)
+        {
+            await TrySetTextAsync(previous);
+        }
+
+        return string.IsNullOrWhiteSpace(captured) ? null : captured;
+    }
+
+    private static string? TryReadText()
+    {
+        try
+        {
+            return Clipboard.ContainsText() ? Clipboard.GetText() : null;
+        }
+        catch (ExternalException ex)
+        {
+            Log.Warn($"Clipboard read failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private static async Task TryClearClipboardAsync()
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            try
+            {
+                Clipboard.Clear();
+                return;
+            }
+            catch (ExternalException)
+            {
+                await Task.Delay(30);
+            }
+        }
+    }
+
     public static string? ForegroundProcessName()
     {
         try
@@ -206,6 +268,7 @@ internal static class TextInserter
     private const ushort VkControl = 0x11;
     private const ushort VkReturn = 0x0D;
     private const ushort VkTab = 0x09;
+    private const ushort VkC = 0x43;
     private const ushort VkV = 0x56;
 
     [StructLayout(LayoutKind.Sequential)]

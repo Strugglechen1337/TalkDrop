@@ -13,6 +13,7 @@ internal enum HotkeyAction
     CycleEngine = 5,
     ShowWindow = 6,
     CycleStyle = 7,
+    RewriteSelection = 8,
 }
 
 /// <summary>

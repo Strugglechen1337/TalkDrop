@@ -193,6 +193,14 @@ public class DictationStyleTests
         Assert.Contains("Claude-API-Key", ex.Message);
     }
 
+    [Theory]
+    [InlineData(DictationStyles.Normal, DictationStyles.Corrected)]
+    [InlineData(DictationStyles.Corrected, DictationStyles.Corrected)]
+    [InlineData(DictationStyles.Mail, DictationStyles.Mail)]
+    [InlineData(DictationStyles.Ticket, DictationStyles.Ticket)]
+    public void EffectiveRewriteStyle_FallsBackFromNormalToCorrected(string active, string expected) =>
+        Assert.Equal(expected, TrayApplicationContext.EffectiveRewriteStyle(active));
+
     private sealed class NoSecrets : TalkDrop.Core.Security.ISecretProvider
     {
         public string? Get(string name) => null;

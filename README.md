@@ -72,6 +72,7 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 | Letzten Text einfügen | `Strg + Alt + V` | |
 | Engine wechseln | `Strg + Alt + E` | NPU → OpenAI → Gemini |
 | Stil wechseln | `Strg + Alt + M` | Normal → Korrigiert → Ticket → E-Mail → Stichpunkte → Eigener Prompt |
+| Auswahl umformulieren | `Strg + Alt + R` | markierten Text direkt per aktivem Stil (bei Normal: Korrigiert) ersetzen |
 | Fenster öffnen | `Strg + Alt + T` | |
 
 Alle Kombinationen lassen sich im Fenster unter **Hotkeys** per Tastendruck neu belegen. Konflikte mit anderen Programmen werden angezeigt.

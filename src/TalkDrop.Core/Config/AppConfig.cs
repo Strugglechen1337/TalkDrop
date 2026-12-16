@@ -91,6 +91,9 @@ public sealed class HotkeySettings
 
     /// <summary>Cycles the dictation style (normal → corrected → ticket → mail → bullets → custom).</summary>
     public string CycleStyle { get; set; } = "Ctrl+Alt+M";
+
+    /// <summary>Rewrites the currently selected text using the active style (or "Korrigiert" if Normal).</summary>
+    public string RewriteSelection { get; set; } = "Ctrl+Alt+R";
 }
 
 public sealed class InsertSettings
