@@ -15,10 +15,10 @@ namespace TalkDrop.App.Ui;
 /// </summary>
 internal sealed class MainWindow : Form
 {
-    private const int CardWidth = 660;
+    private const int CardWidth = 700;
 
     private readonly IAppController _app;
-    private readonly Panel _content = new() { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(32, 24, 32, 24) };
+    private readonly ScrollPanel _content = new() { Dock = DockStyle.Fill, Padding = new Padding(28, 22, 28, 22) };
     private readonly Panel _saveBar = new() { Dock = DockStyle.Bottom, Height = 72, Padding = new Padding(32, 14, 32, 10) };
     private readonly Label _saveStatus = Theme.MakeLabel(string.Empty, Theme.Small, Theme.Muted);
     private readonly List<(NavButton Button, string Key)> _nav = new();
@@ -120,8 +120,8 @@ internal sealed class MainWindow : Form
         Text = "TalkDrop";
         Icon = AppIcon.Window;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(940, 720);
-        MinimumSize = new Size(900, 600);
+        ClientSize = new Size(1020, 780);
+        MinimumSize = new Size(940, 640);
         BackColor = Theme.Background;
         ForeColor = Theme.Text;
         Font = Theme.Body;
@@ -164,11 +164,12 @@ internal sealed class MainWindow : Form
         }
 
         _content.SuspendLayout();
+        _content.AutoScrollPosition = Point.Empty;
         _content.Controls.Clear();
         var page = factory();
         page.Location = new Point(_content.Padding.Left, _content.Padding.Top);
         _content.Controls.Add(page);
-        _content.ResumeLayout();
+        _content.ResumeLayout(performLayout: true);
         _content.AutoScrollPosition = Point.Empty;
         _saveBar.Visible = _settingsPages.Contains(key);
         RefreshLive();
@@ -189,7 +190,7 @@ internal sealed class MainWindow : Form
     private static TextBox MultiLine(int height) => new()
     {
         Multiline = true,
-        Width = 600,
+        Width = CardWidth - 48,
         Height = height,
         ScrollBars = ScrollBars.Vertical,
         Font = Theme.Body,
@@ -201,7 +202,7 @@ internal sealed class MainWindow : Form
 
     private void BuildChrome()
     {
-        var sidebar = new Panel { Dock = DockStyle.Left, Width = 230, BackColor = Theme.Sidebar };
+        var sidebar = new Panel { Dock = DockStyle.Left, Width = 220, BackColor = Theme.Sidebar };
         var brand = new Panel { Dock = DockStyle.Top, Height = 92, BackColor = Theme.Sidebar };
         brand.Paint += (_, e) =>
         {
@@ -453,7 +454,8 @@ internal sealed class MainWindow : Form
             styles.Add(radio);
         }
 
-        styles.Row("Eigener Prompt", _ppCustom);
+        styles.Add(Theme.MakeLabel("Eigener Prompt", Theme.BodyBold, Theme.Text));
+        styles.Add(_ppCustom);
         root.Controls.Add(styles);
 
         var provider = new Card("Sprachmodell für Stile", "Nutzt den API-Key des jeweiligen Anbieters (Seite „Engines & API-Keys“).", CardWidth);

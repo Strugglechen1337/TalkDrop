@@ -1,12 +1,12 @@
-Design- & Overlay-Release für TalkDrop – jetzt mit **Cyberpunk**, **Matrix** und **Synthwave** Themes, Glow-Overlay und reparierter Zeitanzeige!
+Design- & GUI-Release für TalkDrop – **Cyberpunk / Matrix / Synthwave Themes**, Glow-Overlay, reparierte Timer-Anzeige und aufgeräumtes Hauptfenster ohne Scroll-Glitches.
 
-## Neu in v0.8.0
+## Neu in v0.8.1
+- **Saubere GUI ohne Scroll-Glitches:**
+  - Kein leerer Raum mehr oben beim Seitenwechsel (Scroll-Position wird vor dem Aufbau zurückgesetzt, kein Auto-Scroll-Sprung mehr).
+  - Keine horizontalen Schiebebalken mehr, größeres Fenster (`1020 × 780`), und das Feld *„Eigener Prompt“* passt sauber komplett in die Karte.
 - **Neue Themes (sofort live umschaltbar unter Allgemein → Design):**
-  - **Cyberpunk (Neon):** Mitternachtsviolett, Neon-Magenta & Electric-Cyan mit zweifarbigem Glow-Rahmen und Neon-Equalizer im Aufnahme-Overlay.
-  - **Matrix (Terminal):** Phosphor-Grün auf Tiefschwarz mit Monospace-Overlay (`Cascadia Mono`) und leuchtendem Terminal-Glow.
-  - **Synthwave (Sunset):** Indigo mit warmem Neon-Koralle → Gold-Verlauf im Overlay.
-- **„Overlay testen“-Button:** Direkt neben der Design-Auswahl das neue Overlay-Popup mit 1 Klick vorab testen.
-- **Aufnahme-Overlay repariert:** Dynamische Breite + abgerundete Equalizer-Balken – die laufende Zeit wird auch bei langen Stil-Namen (z. B. *Aufnahme · Korrigiert*) nie mehr von der Sprachwelle verdeckt.
+  - **Cyberpunk (Neon)**, **Matrix (Terminal)** und **Synthwave (Sunset)** – inkl. Neon-Glow-Rahmen, Farbverlauf-Equalizer und **„Overlay testen“**-Button.
+- **Aufnahme-Overlay repariert:** Dynamische Breite, sodass die laufende Zeit nie mehr von der Sprachwelle verdeckt wird.
 
 ## Update & Download
 - **Per eingebautem Updater:** In TalkDrop auf **Info → „Nach Updates suchen“ → „Jetzt aktualisieren“** (oder im Tray-Menü) klicken.

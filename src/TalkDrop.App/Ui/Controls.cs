@@ -4,6 +4,24 @@ using TalkDrop.App.Hotkeys;
 
 namespace TalkDrop.App.Ui;
 
+/// <summary>
+/// Vertical-only scrollable container that never jumps to focused child controls and never shows
+/// a horizontal scrollbar.
+/// </summary>
+internal sealed class ScrollPanel : Panel
+{
+    public ScrollPanel()
+    {
+        AutoScroll = true;
+        HorizontalScroll.Maximum = 0;
+        HorizontalScroll.Enabled = false;
+        HorizontalScroll.Visible = false;
+        DoubleBuffered = true;
+    }
+
+    protected override Point ScrollToControl(Control activeControl) => DisplayRectangle.Location;
+}
+
 /// <summary>White rounded card with a heading and a vertical content flow.</summary>
 internal sealed class Card : Panel
 {
