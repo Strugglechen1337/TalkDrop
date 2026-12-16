@@ -25,11 +25,11 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 - 👂 **Offener Modus** – einmal drücken, TalkDrop hört zu und fügt nach jeder Sprechpause den Satz ein
 - ⚡ **Whisper auf der Snapdragon-NPU** – lokal, schnell, kein Audio verlässt das Gerät
 - ☁ **OpenAI & Gemini** als Alternative – eigene API-Keys, verschlüsselt mit Windows-DPAPI
-- ✍ **Diktat-Stile** – per Hotkey zwischen Normal, Korrigiert, Ticket-Eintrag, E-Mail, Stichpunkten oder eigenem Prompt wechseln
+- ✍ **Diktat-Stile & Auswahl umformulieren** – per Hotkey (`Strg + Alt + M`, mit kurzem Overlay-Aufleuchten), Tray-Menü oder Startseite zwischen Normal, Korrigiert, Ticket-Eintrag, E-Mail, Stichpunkten oder eigenem Prompt wechseln (OpenAI, Gemini oder **Claude**) – und mit `Strg + Alt + R` beliebigen markierten Text direkt umformulieren
 - 🗣 **Sprachbefehle** – „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“
 - 🖥 **Citrix & RDP** – tippt den Text automatisch Zeichen für Zeichen, wenn die Zwischenablage-Umleitung gesperrt ist
-- ⌨ **Alles per Hotkey** – Diktat, offener Modus, Abbrechen, letzten Text einfügen, Engine und Stil wechseln, Fenster öffnen
-- 🧳 **Portable, ohne Admin-Rechte** – ein Ordner, keine Installation, läuft auf verwalteten Firmen-Laptops
+- ⌨ **Alles per Hotkey** – Diktat, offener Modus, Abbrechen, letzten Text einfügen, Auswahl umformulieren, Engine und Stil wechseln, Fenster öffnen
+- 🧳 **Einzelne `.exe`, ohne Admin-Rechte** – kein Entpacken, keine Installation, läuft auf verwalteten Firmen-Laptops, inkl. eingebautem **SHA-256-Selbst-Updater**
 - 🧹 **Kein Phantom-Text** – Silero-VAD und Stille-Erkennung, typische Whisper-Halluzinationen werden gefiltert
 - 🌓 **Hell/Dunkel**, Mikrofonauswahl mit Pegeltest, eingebauter **Selbst-Updater mit SHA-256-Prüfung** (ohne Admin-Rechte)
 - 🔒 **Datenschutz** – Audio nur im Arbeitsspeicher, Verlauf nie auf der Platte

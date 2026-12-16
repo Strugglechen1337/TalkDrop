@@ -58,7 +58,7 @@ internal sealed class RecordingOverlay : Form
         }
 
         _preview = preview;
-        var size = _preview is null ? new Size(300, 52) : new Size(520, 78);
+        var size = ComputeSize();
         if (Size != size)
         {
             Size = size;
@@ -67,6 +67,28 @@ internal sealed class RecordingOverlay : Form
         }
 
         Invalidate();
+    }
+
+    private Size ComputeSize()
+    {
+        if (_preview is not null)
+        {
+            return new Size(520, 78);
+        }
+
+        if (_toastActive)
+        {
+            return new Size(_toastCount > 0 ? 340 : 300, 52);
+        }
+
+        var sample = _state is AppState.Recording or AppState.Listening
+            ? $"{_text}  00:00"
+            : _text;
+        using var font = new Font("Segoe UI Semibold", 10f);
+        var textWidth = TextRenderer.MeasureText(sample, font).Width;
+        var waveWidth = _state is AppState.Recording or AppState.Listening ? _levels.Length * 4 + 28 : 24;
+        var needed = 44 + textWidth + waveWidth;
+        return new Size(Math.Clamp(needed, 300, 520), 52);
     }
 
     private void ApplyShape()
@@ -157,11 +179,6 @@ internal sealed class RecordingOverlay : Form
 
         _toastTimer.Stop();
         _toastActive = false;
-        if (Size != new Size(300, 52) && _preview is null)
-        {
-            Size = new Size(300, 52);
-            ApplyShape();
-        }
 
         if (state != _state)
         {
@@ -172,6 +189,13 @@ internal sealed class RecordingOverlay : Form
         _state = state;
         _text = text;
         _levelSource = levelSource;
+
+        var size = ComputeSize();
+        if (Size != size)
+        {
+            Size = size;
+            ApplyShape();
+        }
 
         Reposition();
         if (!Visible)
@@ -242,10 +266,15 @@ internal sealed class RecordingOverlay : Form
         var label = _state is AppState.Recording or AppState.Listening
             ? $"{_text}  {elapsed:m\\:ss}"
             : _text;
+        var showWave = _state is AppState.Recording or AppState.Listening;
+        var waveX0 = Width - 18 - _levels.Length * 4;
+        var maxTextWidth = showWave ? Math.Max(80, waveX0 - 52) : Width - 60;
+
         using (var font = new Font("Segoe UI Semibold", 10f))
         using (var brush = new SolidBrush(Color.White))
+        using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
         {
-            g.DrawString(label, font, brush, 44, band / 2f - 10);
+            g.DrawString(label, font, brush, new RectangleF(44, band / 2f - 10, maxTextWidth, 24), sf);
         }
 
         if (_preview is not null)
@@ -255,14 +284,13 @@ internal sealed class RecordingOverlay : Form
             g.DrawString(_preview, font, brush, new RectangleF(20, band - 8, Width - 40, Height - band + 4));
         }
 
-        if (_state is AppState.Recording or AppState.Listening)
+        if (showWave)
         {
             using var bar = new SolidBrush(Color.FromArgb(200, color));
-            var x0 = Width - 18 - _levels.Length * 4;
             for (var i = 0; i < _levels.Length; i++)
             {
                 var h = 3 + _levels[i] * (band - 22);
-                g.FillRectangle(bar, x0 + i * 4, band / 2f - h / 2, 2.5f, h);
+                g.FillRectangle(bar, waveX0 + i * 4, band / 2f - h / 2, 2.5f, h);
             }
         }
     }

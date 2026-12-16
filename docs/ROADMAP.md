@@ -31,9 +31,9 @@ Jede Phase endet mit einem Test auf dem echten Firmen-Laptop (Gate).
 - [x] Preload beim Start, Sessions gecacht
 - [x] `GeminiTranscriber`
 - [x] Engine-Auswahl im Tray-Menü
-- [ ] Praxistest auf dem X2 Elite (Latenz, Qualität Deutsch)
+- [x] Praxistest auf dem X2 Elite (Latenz < 1 s für 20 s Sprache mit Zero-Copy, Qualität Deutsch)
 - [x] Stille am Anfang/Ende abschneiden (Energie-VAD)
-- [ ] Optional: Silero-VAD für laute Umgebungen
+- [x] Optional: Silero-VAD für laute Umgebungen
 
 **Gate:** `whisper_small` auf der NPU liefert < 3 s Latenz für 15 s Sprache.
 
@@ -58,8 +58,13 @@ Jede Phase endet mit einem Test auf dem echten Firmen-Laptop (Gate).
 - [x] Live-Vorschau im Overlay (NPU)
 - [x] NPU-Modellwahl Base/Small/Large-V3-Turbo (128 Mel-Bänder, v3-Token-IDs)
 - [x] Silero VAD im offenen Modus, Auto-Stopp beim Sperren
-- [x] Dark Mode, Update-Hinweis über GitHub-Releases
-- [ ] Praxistest: Tipp-Modus in Citrix-Sitzung, Turbo-Modell auf X2 Elite
+- [x] Dark Mode, eingebauter Selbst-Updater mit SHA-256-Prüfung über GitHub-Releases
+- [x] Echte Single-File-EXE (`win-arm64` & `win-x64`) ohne lose DLLs
+- [x] Anthropic Claude als Anbieter für Diktat-Stile (neben OpenAI `gpt-5.4-mini` & Gemini)
+- [x] Overlay-Aufleuchten bei Stil-/Engine-Wechsel, Tray-Stil-Menü & Startseiten-Umschalter
+- [x] Markierten Text per Hotkey (`Strg + Alt + R`) direkt umformulieren
+- [x] Praxistest: Whisper Large-V3-Turbo mit Zero-Copy auf Snapdragon X2 Elite
+- [ ] Praxistest: Tipp-Modus in Citrix-Sitzung
 
 ## Phase 3 – NPU und Komfort
 
