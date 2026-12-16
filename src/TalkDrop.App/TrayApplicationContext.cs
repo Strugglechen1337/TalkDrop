@@ -39,6 +39,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     private readonly ToolStripMenuItem _dictateItem = new("Diktat starten");
     private readonly ToolStripMenuItem _openItem = new("Offener Modus");
     private readonly ToolStripMenuItem _engineMenu = new("Engine");
+    private readonly ToolStripMenuItem _styleMenu = new("Stil");
     private readonly ToolStripMenuItem _historyMenu = new("Verlauf");
     private readonly ToolStripMenuItem _downloadItem = new("NPU-Modell herunterladen");
     private readonly ToolStripMenuItem _updateItem = new("Update installieren …") { Visible = false };
@@ -73,6 +74,13 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             _engineMenu.DropDownItems.Add(item);
         }
 
+        foreach (var style in DictationStyles.All)
+        {
+            var item = new ToolStripMenuItem(DictationStyles.Label(style)) { Tag = style };
+            item.Click += (_, _) => SwitchStyle(style);
+            _styleMenu.DropDownItems.Add(item);
+        }
+
         _dictateItem.Click += (_, _) => ToggleDictation();
         _openItem.Click += (_, _) => ToggleOpenMode();
         _downloadItem.Click += async (_, _) => await DownloadNpuModelAsync();
@@ -86,6 +94,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         menu.Items.Add(_openItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_engineMenu);
+        menu.Items.Add(_styleMenu);
         menu.Items.Add(_downloadItem);
         menu.Items.Add(_historyMenu);
         menu.Items.Add(_updateItem);
@@ -353,19 +362,18 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
                 break;
             case HotkeyAction.CycleEngine:
-                var next = EngineOrder[(Array.IndexOf(EngineOrder, Config.Engine) + 1) % EngineOrder.Length];
+                var nextIdx = (Array.IndexOf(EngineOrder, Config.Engine) + 1) % EngineOrder.Length;
+                var next = EngineOrder[nextIdx];
                 SwitchEngine(next);
-                _tray.ShowBalloonTip(1500, "TalkDrop", $"Engine: {EngineLabel(next)}", ToolTipIcon.None);
+                _overlay.ShowToast($"Engine: {EngineLabel(next)}", Color.FromArgb(56, 189, 248), nextIdx, EngineOrder.Length);
                 break;
             case HotkeyAction.ShowWindow:
                 ShowMainWindow();
                 break;
             case HotkeyAction.CycleStyle:
                 var styles = DictationStyles.All;
-                Config.PostProcess.Style = styles[(Array.IndexOf(styles, Config.PostProcess.Style) + 1) % styles.Length];
-                ConfigStore.Save(Config);
-                _tray.ShowBalloonTip(1500, "TalkDrop", $"Stil: {DictationStyles.Label(Config.PostProcess.Style)}", ToolTipIcon.None);
-                UpdateState();
+                var nextStyle = styles[(Array.IndexOf(styles, Config.PostProcess.Style) + 1) % styles.Length];
+                SwitchStyle(nextStyle);
                 break;
         }
     }
@@ -986,6 +994,10 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             : $"{hotkey} ({mode}) · {engine} · {DictationStyles.Label(Config.PostProcess.Style)}";
         _dictateItem.Text = _recorder.IsRecording && !_openMode ? "Diktat stoppen" : "Diktat starten";
         _openItem.Checked = _openMode;
+        foreach (ToolStripMenuItem item in _styleMenu.DropDownItems)
+        {
+            item.Checked = (string?)item.Tag == Config.PostProcess.Style;
+        }
 
         if (Config.Ui.Overlay)
         {
@@ -1038,6 +1050,24 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         Config.Engine = id;
         ConfigStore.Save(Config);
         ApplyConfig();
+    }
+
+    public void SwitchStyle(string style)
+    {
+        if (!DictationStyles.All.Contains(style))
+        {
+            return;
+        }
+
+        Config.PostProcess.Style = style;
+        ConfigStore.Save(Config);
+        UpdateState();
+
+        var idx = Array.IndexOf(DictationStyles.All, style);
+        var accent = style == DictationStyles.Normal
+            ? Color.FromArgb(34, 197, 94)
+            : Color.FromArgb(129, 140, 248);
+        _overlay.ShowToast($"Stil: {DictationStyles.Label(style)}", accent, idx, DictationStyles.All.Length);
     }
 
     private void AddHistory(HistoryEntry entry)

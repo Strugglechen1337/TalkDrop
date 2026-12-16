@@ -14,12 +14,18 @@ internal sealed class RecordingOverlay : Form
     private const int WsExTransparent = 0x20;
 
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 80 };
+    private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 1800 };
     private readonly float[] _levels = new float[24];
     private Func<float>? _levelSource;
     private DateTime _since = DateTime.Now;
     private AppState _state = AppState.Idle;
     private string _text = string.Empty;
     private string? _preview;
+    private bool _toastActive;
+    private string _toastText = string.Empty;
+    private Color _toastAccent = Color.FromArgb(129, 140, 248);
+    private int _toastIndex = -1;
+    private int _toastCount;
 
     public RecordingOverlay()
     {
@@ -32,6 +38,7 @@ internal sealed class RecordingOverlay : Form
         ApplyShape();
 
         _timer.Tick += (_, _) => Tick();
+        _toastTimer.Tick += (_, _) => DismissToast();
     }
 
     protected override bool ShowWithoutActivation => true;
@@ -84,15 +91,76 @@ internal sealed class RecordingOverlay : Form
         }
     }
 
+    /// <summary>Briefly flashes a non-focusing status pill (e.g. after switching dictation style or engine).</summary>
+    public void ShowToast(string text, Color accent, int activeIndex = -1, int totalCount = 0, int durationMs = 1800)
+    {
+        if (_state is not (AppState.Idle or AppState.Error))
+        {
+            return; // Active recording/transcribing overlay stays visible.
+        }
+
+        _toastActive = true;
+        _toastText = text;
+        _toastAccent = accent;
+        _toastIndex = activeIndex;
+        _toastCount = totalCount;
+        _preview = null;
+
+        var width = totalCount > 0 ? 340 : 300;
+        var size = new Size(width, 52);
+        if (Size != size)
+        {
+            Size = size;
+            ApplyShape();
+        }
+
+        Reposition();
+        if (!Visible)
+        {
+            Show();
+        }
+
+        _toastTimer.Stop();
+        _toastTimer.Interval = durationMs;
+        _toastTimer.Start();
+        Invalidate();
+    }
+
+    private void DismissToast()
+    {
+        _toastTimer.Stop();
+        _toastActive = false;
+        if (_state is AppState.Idle or AppState.Error)
+        {
+            Hide();
+        }
+        else
+        {
+            Invalidate();
+        }
+    }
+
     public void ShowState(AppState state, string text, Func<float>? levelSource)
     {
         if (state is AppState.Idle or AppState.Error)
         {
             _timer.Stop();
             ShowPreview(null);
-            Hide();
             _state = state;
+            if (!_toastActive)
+            {
+                Hide();
+            }
+
             return;
+        }
+
+        _toastTimer.Stop();
+        _toastActive = false;
+        if (Size != new Size(300, 52) && _preview is null)
+        {
+            Size = new Size(300, 52);
+            ApplyShape();
         }
 
         if (state != _state)
@@ -130,6 +198,37 @@ internal sealed class RecordingOverlay : Form
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
         var band = 52f;
+        if (_toastActive)
+        {
+            using (var halo = new SolidBrush(Color.FromArgb(80, _toastAccent)))
+            using (var dot = new SolidBrush(_toastAccent))
+            {
+                g.FillEllipse(halo, 14, band / 2f - 11, 22, 22);
+                g.FillEllipse(dot, 19, band / 2f - 6, 12, 12);
+            }
+
+            using (var font = new Font("Segoe UI Semibold", 10f))
+            using (var brush = new SolidBrush(Color.White))
+            {
+                g.DrawString(_toastText, font, brush, 44, band / 2f - 10);
+            }
+
+            if (_toastCount > 1)
+            {
+                var spacing = 12f;
+                var startX = Width - 20f - (_toastCount - 1) * spacing;
+                for (var i = 0; i < _toastCount; i++)
+                {
+                    var active = i == _toastIndex;
+                    var d = active ? 8f : 6f;
+                    using var b = new SolidBrush(active ? _toastAccent : Color.FromArgb(90, 203, 213, 225));
+                    g.FillEllipse(b, startX + i * spacing - d / 2f, band / 2f - d / 2f, d, d);
+                }
+            }
+
+            return;
+        }
+
         var color = Theme.StateColor(_state);
         var pulse = (float)(0.6 + 0.4 * Math.Sin((DateTime.Now - _since).TotalMilliseconds / 250.0));
         using (var halo = new SolidBrush(Color.FromArgb((int)(90 * pulse), color)))
@@ -173,6 +272,7 @@ internal sealed class RecordingOverlay : Form
         if (disposing)
         {
             _timer.Dispose();
+            _toastTimer.Dispose();
         }
 
         base.Dispose(disposing);

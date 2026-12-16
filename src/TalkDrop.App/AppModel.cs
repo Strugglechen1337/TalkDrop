@@ -49,6 +49,8 @@ internal interface IAppController
 
     void ToggleOpenMode();
 
+    void SwitchStyle(string style);
+
     void ApplyConfig();
 
     Task DownloadNpuModelAsync();

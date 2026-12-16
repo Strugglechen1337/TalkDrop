@@ -114,6 +114,10 @@ internal static class ScreenshotRenderer
         {
         }
 
+        public void SwitchStyle(string style)
+        {
+        }
+
         public void ApplyConfig()
         {
         }

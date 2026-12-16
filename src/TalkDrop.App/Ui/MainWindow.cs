@@ -105,6 +105,8 @@ internal sealed class MainWindow : Form
     private readonly Label _homeState = Theme.MakeLabel(string.Empty, Theme.Big);
     private readonly Label _homeDetail = Theme.MakeLabel(string.Empty, Theme.Body, Theme.Muted, CardWidth - 60);
     private readonly Label _homeStyle = Theme.MakeLabel(string.Empty, Theme.BodyBold, Theme.Accent);
+    private readonly ComboBox _homeStylePicker = Theme.Combo(DictationStyles.All.Select(DictationStyles.Label).ToArray());
+    private bool _syncingHomeStyle;
     private readonly Button _homeDictate;
     private readonly Button _homeOpen;
     private readonly FlowLayoutPanel _homeHistory = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true };
@@ -313,7 +315,9 @@ internal sealed class MainWindow : Form
         line.Controls.Add(_homeState);
         status.Add(line);
         status.Add(_homeDetail);
-        status.Add(_homeStyle);
+        _homeStylePicker.SelectedIndexChanged -= OnHomeStyleChanged;
+        _homeStylePicker.SelectedIndexChanged += OnHomeStyleChanged;
+        status.Row("Stil", _homeStylePicker, Hint("Schnellwechsel: " + DisplayHotkey(_app.Config.Hotkeys.CycleStyle)));
         var actions = ButtonRow(_homeDictate, _homeOpen);
         actions.Margin = new Padding(0, 10, 0, 0);
         status.Add(actions);
@@ -322,7 +326,9 @@ internal sealed class MainWindow : Form
         if (_app.UpdateInfo is { } update)
         {
             var card = new Card("Update verfügbar", update, CardWidth);
-            card.Add(Theme.Primary("Zur Download-Seite", (_, _) => OpenUrl(_app.UpdateUrl ?? "https://github.com/Strugglechen1337/TalkDrop/releases")));
+            card.Add(_app.UpdateAvailable
+                ? Theme.Primary("Jetzt aktualisieren", async (_, _) => await _app.InstallUpdateAsync())
+                : Theme.Primary("Zur Download-Seite", (_, _) => OpenUrl(_app.UpdateUrl ?? "https://github.com/Strugglechen1337/TalkDrop/releases")));
             root.Controls.Add(card);
         }
 
@@ -632,6 +638,19 @@ internal sealed class MainWindow : Form
             _ => "Bereit",
         };
         _homeDetail.Text = _app.StatusText;
+        var styleIdx = Math.Max(0, Array.IndexOf(DictationStyles.All, _app.Config.PostProcess.Style));
+        if (_homeStylePicker.SelectedIndex != styleIdx)
+        {
+            _syncingHomeStyle = true;
+            _homeStylePicker.SelectedIndex = styleIdx;
+            _syncingHomeStyle = false;
+        }
+
+        for (var i = 0; i < _styleRadios.Length; i++)
+        {
+            _styleRadios[i].Checked = i == styleIdx;
+        }
+
         _homeStyle.Text = _app.Config.PostProcess.Style == DictationStyles.Normal
             ? string.Empty
             : $"✍ Stil: {DictationStyles.Label(_app.Config.PostProcess.Style)}";
@@ -674,6 +693,16 @@ internal sealed class MainWindow : Form
         }
 
         _historyList.EndUpdate();
+    }
+
+    private void OnHomeStyleChanged(object? sender, EventArgs e)
+    {
+        if (_syncingHomeStyle || _homeStylePicker.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        _app.SwitchStyle(DictationStyles.All[_homeStylePicker.SelectedIndex]);
     }
 
     private static string DisplayHotkey(string combo) =>
