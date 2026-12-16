@@ -99,7 +99,7 @@ internal sealed class MainWindow : Form
     private Button? _installUpdateBtn;
     private Button? _checkUpdateBtn;
     private readonly CheckBox _updates = Theme.Check("Beim Start auf neue Versionen prüfen (GitHub)");
-    private readonly ComboBox _theme = Theme.Combo("Wie Windows", "Hell", "Dunkel");
+    private readonly ComboBox _theme = Theme.Combo("Wie Windows", "Hell", "Dunkel", "Cyberpunk (Neon)", "Matrix (Terminal)", "Synthwave (Sunset)");
     private readonly NumericUpDown _historySize = Theme.Number(0, 200, 5);
 
     // ---- live
@@ -539,7 +539,7 @@ internal sealed class MainWindow : Form
         root.Controls.Add(insert);
 
         var card = new Card("Verhalten & Darstellung", null, CardWidth);
-        card.Row("Design", _theme, Hint("wirkt nach Neustart"));
+        card.Row("Design", _theme, Theme.Secondary("Overlay testen", (_, _) => _app.PreviewOverlay(SelectedThemeId())));
         card.Add(_overlay);
         card.Add(_sounds);
         card.Add(_autostart);
@@ -705,6 +705,16 @@ internal sealed class MainWindow : Form
         _historyList.EndUpdate();
     }
 
+    private string SelectedThemeId() => _theme.SelectedIndex switch
+    {
+        1 => "light",
+        2 => "dark",
+        3 => "cyberpunk",
+        4 => "matrix",
+        5 => "synthwave",
+        _ => "auto",
+    };
+
     private void OnNpuVariantChanged(object? sender, EventArgs e) => UpdateNpuVariantHint();
 
     private void UpdateNpuVariantHint()
@@ -827,6 +837,9 @@ internal sealed class MainWindow : Form
         {
             "light" => 1,
             "dark" => 2,
+            "cyberpunk" => 3,
+            "matrix" => 4,
+            "synthwave" => 5,
             _ => 0,
         };
         _historySize.Value = Math.Clamp(c.Ui.HistorySize, 0, 200);
@@ -957,12 +970,7 @@ internal sealed class MainWindow : Form
         c.Ui.Overlay = _overlay.Checked;
         c.Ui.Sounds = _sounds.Checked;
         c.Ui.CheckUpdates = _updates.Checked;
-        c.Ui.Theme = _theme.SelectedIndex switch
-        {
-            1 => "light",
-            2 => "dark",
-            _ => "auto",
-        };
+        c.Ui.Theme = SelectedThemeId();
         c.Ui.HistorySize = (int)_historySize.Value;
 
         try

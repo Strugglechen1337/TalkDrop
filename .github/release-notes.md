@@ -1,8 +1,12 @@
-Bugfix-Release für TalkDrop – sauberes Aufnahme-Overlay ohne Überlappung von Zeit und Sprachwelle.
+Design- & Overlay-Release für TalkDrop – jetzt mit **Cyberpunk**, **Matrix** und **Synthwave** Themes, Glow-Overlay und reparierter Zeitanzeige!
 
-## Änderungen in v0.7.2
-- **Aufnahme-Overlay korrigiert:** Die Pill verbreitert sich bei längeren Stil-Namen (z. B. *Aufnahme · Korrigiert* oder *Aufnahme · Ticket-Eintrag*) automatisch dynamisch, sodass die laufende Zeit und die Sprachwelle immer sauber getrennt sind und sich nie überlagern.
-- **Dokumentation aktualisiert:** README, Roadmap und GitHub-Repo-Metadaten auf den aktuellen Funktionsstand gebracht.
+## Neu in v0.8.0
+- **Neue Themes (sofort live umschaltbar unter Allgemein → Design):**
+  - **Cyberpunk (Neon):** Mitternachtsviolett, Neon-Magenta & Electric-Cyan mit zweifarbigem Glow-Rahmen und Neon-Equalizer im Aufnahme-Overlay.
+  - **Matrix (Terminal):** Phosphor-Grün auf Tiefschwarz mit Monospace-Overlay (`Cascadia Mono`) und leuchtendem Terminal-Glow.
+  - **Synthwave (Sunset):** Indigo mit warmem Neon-Koralle → Gold-Verlauf im Overlay.
+- **„Overlay testen“-Button:** Direkt neben der Design-Auswahl das neue Overlay-Popup mit 1 Klick vorab testen.
+- **Aufnahme-Overlay repariert:** Dynamische Breite + abgerundete Equalizer-Balken – die laufende Zeit wird auch bei langen Stil-Namen (z. B. *Aufnahme · Korrigiert*) nie mehr von der Sprachwelle verdeckt.
 
 ## Update & Download
 - **Per eingebautem Updater:** In TalkDrop auf **Info → „Nach Updates suchen“ → „Jetzt aktualisieren“** (oder im Tray-Menü) klicken.

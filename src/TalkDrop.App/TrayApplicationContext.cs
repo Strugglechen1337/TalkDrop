@@ -260,10 +260,35 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             item.Checked = (string?)item.Tag == Config.Engine;
         }
 
+        var previousTheme = Theme.CurrentMode;
+        Theme.Initialize(Config.Ui.Theme);
+
         _recorder.DeviceName = Config.Microphone;
         TrimHistory();
         UpdateState();
         _ = PreloadNpuAsync();
+
+        if (Theme.CurrentMode != previousTheme && _window is { IsDisposed: false } oldWin)
+        {
+            oldWin.Close();
+            ShowMainWindow();
+            _window?.Navigate("general");
+        }
+    }
+
+    public void PreviewOverlay(string themeMode)
+    {
+        Theme.Initialize(themeMode);
+        var label = themeMode switch
+        {
+            "cyberpunk" => "Cyberpunk (Neon)",
+            "matrix" => "Matrix (Terminal)",
+            "synthwave" => "Synthwave (Sunset)",
+            "dark" => "Dunkel",
+            "light" => "Hell",
+            _ => "Wie Windows",
+        };
+        _overlay.ShowToast($"Design: {label}", Theme.Accent, durationMs: 2200);
     }
 
     public async Task DownloadNpuModelAsync()

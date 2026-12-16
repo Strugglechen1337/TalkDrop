@@ -31,7 +31,7 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 - ⌨ **Alles per Hotkey** – Diktat, offener Modus, Abbrechen, letzten Text einfügen, Auswahl umformulieren, Engine und Stil wechseln, Fenster öffnen
 - 🧳 **Einzelne `.exe`, ohne Admin-Rechte** – kein Entpacken, keine Installation, läuft auf verwalteten Firmen-Laptops, inkl. eingebautem **SHA-256-Selbst-Updater**
 - 🧹 **Kein Phantom-Text** – Silero-VAD und Stille-Erkennung, typische Whisper-Halluzinationen werden gefiltert
-- 🌓 **Hell/Dunkel**, Mikrofonauswahl mit Pegeltest, eingebauter **Selbst-Updater mit SHA-256-Prüfung** (ohne Admin-Rechte)
+- 🌓 **Themes (Hell, Dunkel, Cyberpunk, Matrix, Synthwave)** mit Neon-Glow-Overlay, Mikrofonauswahl mit Pegeltest, eingebauter **Selbst-Updater mit SHA-256-Prüfung** (ohne Admin-Rechte)
 - 🔒 **Datenschutz** – Audio nur im Arbeitsspeicher, Verlauf nie auf der Platte
 
 ## Screenshots

@@ -5,6 +5,8 @@ namespace TalkDrop.App.Ui;
 /// <summary>Colours, fonts and small control factories for a clean, flat look.</summary>
 internal static class Theme
 {
+    public static string CurrentMode { get; private set; } = "light";
+
     public static bool IsDark { get; private set; }
 
     public static Color Accent { get; private set; } = Color.FromArgb(37, 99, 235);
@@ -24,35 +26,162 @@ internal static class Theme
     public static Color Success { get; private set; } = Color.FromArgb(22, 163, 74);
     public static Color Warning { get; private set; } = Color.FromArgb(217, 119, 6);
 
-    /// <summary>"auto" follows the Windows app theme; call before creating any window.</summary>
+    // Overlay-specific styling (allows Neon / Matrix / Synthwave glow pills).
+    public static Color OverlayBack { get; private set; } = Color.FromArgb(17, 24, 39);
+    public static Color OverlayBorder { get; private set; } = Color.FromArgb(71, 85, 105);
+    public static Color OverlayBorderAlt { get; private set; } = Color.FromArgb(99, 102, 241);
+    public static Color OverlayText { get; private set; } = Color.White;
+    public static Color OverlaySubText { get; private set; } = Color.FromArgb(203, 213, 225);
+    public static Color? OverlayWaveStart { get; private set; }
+    public static Color? OverlayWaveEnd { get; private set; }
+    public static bool OverlayMonoFont { get; private set; }
+
+    /// <summary>"auto" follows the Windows app theme; supports "light", "dark", "cyberpunk", "matrix", "synthwave".</summary>
     public static void Initialize(string? mode)
     {
-        IsDark = mode switch
+        var normalized = (mode ?? "auto").Trim().ToLowerInvariant();
+        if (normalized == "auto")
         {
-            "dark" => true,
-            "light" => false,
-            _ => WindowsUsesDarkTheme(),
-        };
-
-        if (!IsDark)
-        {
-            return;
+            normalized = WindowsUsesDarkTheme() ? "dark" : "light";
         }
 
-        Accent = Color.FromArgb(59, 130, 246);
-        AccentDark = Color.FromArgb(37, 99, 235);
-        AccentSoft = Color.FromArgb(30, 58, 138);
-        Sidebar = Color.FromArgb(10, 14, 23);
-        SidebarHover = Color.FromArgb(30, 36, 50);
-        Background = Color.FromArgb(17, 24, 39);
-        Card = Color.FromArgb(31, 41, 55);
-        Input = Color.FromArgb(17, 24, 39);
-        Border = Color.FromArgb(55, 65, 81);
-        Text = Color.FromArgb(243, 244, 246);
-        Muted = Color.FromArgb(156, 163, 175);
-        Danger = Color.FromArgb(248, 113, 113);
-        Success = Color.FromArgb(74, 222, 128);
-        Warning = Color.FromArgb(251, 191, 36);
+        CurrentMode = normalized;
+        ResetLightDefaults();
+
+        switch (normalized)
+        {
+            case "dark":
+                IsDark = true;
+                Accent = Color.FromArgb(59, 130, 246);
+                AccentDark = Color.FromArgb(37, 99, 235);
+                AccentSoft = Color.FromArgb(30, 58, 138);
+                Sidebar = Color.FromArgb(10, 14, 23);
+                SidebarHover = Color.FromArgb(30, 36, 50);
+                Background = Color.FromArgb(17, 24, 39);
+                Card = Color.FromArgb(31, 41, 55);
+                Input = Color.FromArgb(17, 24, 39);
+                Border = Color.FromArgb(55, 65, 81);
+                Text = Color.FromArgb(243, 244, 246);
+                Muted = Color.FromArgb(156, 163, 175);
+                Danger = Color.FromArgb(248, 113, 113);
+                Success = Color.FromArgb(74, 222, 128);
+                Warning = Color.FromArgb(251, 191, 36);
+                OverlayBack = Color.FromArgb(15, 23, 42);
+                OverlayBorder = Color.FromArgb(51, 65, 85);
+                OverlayBorderAlt = Color.FromArgb(99, 102, 241);
+                break;
+
+            case "cyberpunk":
+                IsDark = true;
+                Accent = Color.FromArgb(255, 42, 133);        // Neon Magenta
+                AccentDark = Color.FromArgb(217, 24, 109);
+                AccentSoft = Color.FromArgb(59, 18, 66);
+                Violet = Color.FromArgb(0, 240, 255);         // Electric Cyan
+                Sidebar = Color.FromArgb(8, 4, 18);
+                SidebarHover = Color.FromArgb(28, 14, 52);
+                SidebarText = Color.FromArgb(178, 162, 214);
+                Background = Color.FromArgb(13, 7, 28);
+                Card = Color.FromArgb(23, 14, 46);
+                Input = Color.FromArgb(11, 6, 23);
+                Border = Color.FromArgb(82, 39, 122);
+                Text = Color.FromArgb(245, 240, 255);
+                Muted = Color.FromArgb(167, 153, 199);
+                Danger = Color.FromArgb(255, 42, 133);
+                Success = Color.FromArgb(0, 240, 255);
+                Warning = Color.FromArgb(252, 238, 10);       // Cyber Yellow
+                OverlayBack = Color.FromArgb(11, 6, 23);
+                OverlayBorder = Color.FromArgb(255, 42, 133);
+                OverlayBorderAlt = Color.FromArgb(0, 240, 255);
+                OverlayText = Color.FromArgb(248, 245, 255);
+                OverlaySubText = Color.FromArgb(165, 243, 252);
+                OverlayWaveStart = Color.FromArgb(0, 240, 255);
+                OverlayWaveEnd = Color.FromArgb(255, 42, 133);
+                break;
+
+            case "matrix":
+                IsDark = true;
+                Accent = Color.FromArgb(0, 210, 90);          // Phosphor Green
+                AccentDark = Color.FromArgb(0, 168, 70);
+                AccentSoft = Color.FromArgb(8, 42, 18);
+                Violet = Color.FromArgb(0, 255, 102);
+                Sidebar = Color.FromArgb(2, 6, 3);
+                SidebarHover = Color.FromArgb(10, 28, 14);
+                SidebarText = Color.FromArgb(107, 168, 122);
+                Background = Color.FromArgb(5, 11, 6);
+                Card = Color.FromArgb(10, 22, 13);
+                Input = Color.FromArgb(4, 9, 5);
+                Border = Color.FromArgb(22, 78, 39);
+                Text = Color.FromArgb(216, 255, 224);
+                Muted = Color.FromArgb(107, 168, 122);
+                Danger = Color.FromArgb(0, 255, 65);          // Bright Matrix Pulse
+                Success = Color.FromArgb(0, 230, 118);
+                Warning = Color.FromArgb(163, 255, 112);
+                OverlayBack = Color.FromArgb(4, 10, 5);
+                OverlayBorder = Color.FromArgb(0, 255, 65);
+                OverlayBorderAlt = Color.FromArgb(0, 168, 70);
+                OverlayText = Color.FromArgb(0, 255, 65);
+                OverlaySubText = Color.FromArgb(134, 239, 172);
+                OverlayWaveStart = Color.FromArgb(0, 180, 60);
+                OverlayWaveEnd = Color.FromArgb(0, 255, 65);
+                OverlayMonoFont = true;
+                break;
+
+            case "synthwave":
+                IsDark = true;
+                Accent = Color.FromArgb(255, 107, 53);        // Sunset Coral
+                AccentDark = Color.FromArgb(224, 83, 34);
+                AccentSoft = Color.FromArgb(62, 24, 68);
+                Violet = Color.FromArgb(255, 209, 102);       // Sunset Gold
+                Sidebar = Color.FromArgb(11, 5, 23);
+                SidebarHover = Color.FromArgb(34, 17, 64);
+                SidebarText = Color.FromArgb(196, 167, 214);
+                Background = Color.FromArgb(19, 9, 36);
+                Card = Color.FromArgb(30, 16, 56);
+                Input = Color.FromArgb(15, 7, 29);
+                Border = Color.FromArgb(76, 42, 122);
+                Text = Color.FromArgb(255, 243, 232);
+                Muted = Color.FromArgb(196, 167, 214);
+                Danger = Color.FromArgb(255, 77, 121);
+                Success = Color.FromArgb(255, 209, 102);
+                Warning = Color.FromArgb(255, 159, 67);
+                OverlayBack = Color.FromArgb(19, 9, 36);
+                OverlayBorder = Color.FromArgb(255, 107, 53);
+                OverlayBorderAlt = Color.FromArgb(255, 209, 102);
+                OverlayText = Color.FromArgb(255, 245, 235);
+                OverlaySubText = Color.FromArgb(253, 224, 152);
+                OverlayWaveStart = Color.FromArgb(255, 107, 53);
+                OverlayWaveEnd = Color.FromArgb(255, 209, 102);
+                break;
+        }
+    }
+
+    private static void ResetLightDefaults()
+    {
+        IsDark = false;
+        Accent = Color.FromArgb(37, 99, 235);
+        AccentDark = Color.FromArgb(29, 78, 216);
+        AccentSoft = Color.FromArgb(219, 234, 254);
+        Violet = Color.FromArgb(124, 58, 237);
+        Sidebar = Color.FromArgb(17, 24, 39);
+        SidebarHover = Color.FromArgb(31, 41, 55);
+        SidebarText = Color.FromArgb(156, 163, 175);
+        Background = Color.FromArgb(243, 244, 246);
+        Card = Color.White;
+        Input = Color.White;
+        Border = Color.FromArgb(229, 231, 235);
+        Text = Color.FromArgb(17, 24, 39);
+        Muted = Color.FromArgb(107, 114, 128);
+        Danger = Color.FromArgb(220, 38, 38);
+        Success = Color.FromArgb(22, 163, 74);
+        Warning = Color.FromArgb(217, 119, 6);
+        OverlayBack = Color.FromArgb(17, 24, 39);
+        OverlayBorder = Color.FromArgb(71, 85, 105);
+        OverlayBorderAlt = Color.FromArgb(99, 102, 241);
+        OverlayText = Color.White;
+        OverlaySubText = Color.FromArgb(203, 213, 225);
+        OverlayWaveStart = null;
+        OverlayWaveEnd = null;
+        OverlayMonoFont = false;
     }
 
     private static bool WindowsUsesDarkTheme()

@@ -84,12 +84,23 @@ internal sealed class RecordingOverlay : Form
         var sample = _state is AppState.Recording or AppState.Listening
             ? $"{_text}  00:00"
             : _text;
-        using var font = new Font("Segoe UI Semibold", 10f);
+        using var font = CreateOverlayFont();
         var textWidth = TextRenderer.MeasureText(sample, font).Width;
         var waveWidth = _state is AppState.Recording or AppState.Listening ? _levels.Length * 4 + 28 : 24;
         var needed = 44 + textWidth + waveWidth;
         return new Size(Math.Clamp(needed, 300, 520), 52);
     }
+
+    private static Font CreateOverlayFont() =>
+        Theme.OverlayMonoFont
+            ? new Font("Cascadia Mono", 9.5f, FontStyle.Bold)
+            : new Font("Segoe UI Semibold", 10f);
+
+    private static Color Lerp(Color a, Color b, float t) => Color.FromArgb(
+        (int)(a.A + (b.A - a.A) * t),
+        (int)(a.R + (b.R - a.R) * t),
+        (int)(a.G + (b.G - a.G) * t),
+        (int)(a.B + (b.B - a.B) * t));
 
     private void ApplyShape()
     {
@@ -221,18 +232,36 @@ internal sealed class RecordingOverlay : Form
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
+        // Themed pill background + subtle outer glow border (Cyberpunk / Matrix / Synthwave / Dark).
+        var radius = _preview is null ? Height / 2f : 18f;
+        using (var bgBrush = new SolidBrush(Theme.OverlayBack))
+        {
+            g.FillRectangle(bgBrush, ClientRectangle);
+        }
+
+        var borderRect = new RectangleF(1.25f, 1.25f, Width - 2.5f, Height - 2.5f);
+        using (var borderPath = Theme.RoundedRect(borderRect, Math.Max(4f, radius - 1f)))
+        using (var borderBrush = new LinearGradientBrush(ClientRectangle, Theme.OverlayBorder, Theme.OverlayBorderAlt, LinearGradientMode.Horizontal))
+        using (var glowPen = new Pen(Color.FromArgb(75, Theme.OverlayBorder), 4.5f))
+        using (var borderPen = new Pen(borderBrush, 1.8f))
+        {
+            g.DrawPath(glowPen, borderPath);
+            g.DrawPath(borderPen, borderPath);
+        }
+
         var band = 52f;
         if (_toastActive)
         {
-            using (var halo = new SolidBrush(Color.FromArgb(80, _toastAccent)))
-            using (var dot = new SolidBrush(_toastAccent))
+            var toastAccent = Theme.OverlayWaveEnd ?? _toastAccent;
+            using (var halo = new SolidBrush(Color.FromArgb(95, toastAccent)))
+            using (var dot = new SolidBrush(toastAccent))
             {
                 g.FillEllipse(halo, 14, band / 2f - 11, 22, 22);
                 g.FillEllipse(dot, 19, band / 2f - 6, 12, 12);
             }
 
-            using (var font = new Font("Segoe UI Semibold", 10f))
-            using (var brush = new SolidBrush(Color.White))
+            using (var font = CreateOverlayFont())
+            using (var brush = new SolidBrush(Theme.OverlayText))
             {
                 g.DrawString(_toastText, font, brush, 44, band / 2f - 10);
             }
@@ -245,7 +274,7 @@ internal sealed class RecordingOverlay : Form
                 {
                     var active = i == _toastIndex;
                     var d = active ? 8f : 6f;
-                    using var b = new SolidBrush(active ? _toastAccent : Color.FromArgb(90, 203, 213, 225));
+                    using var b = new SolidBrush(active ? toastAccent : Color.FromArgb(95, Theme.OverlaySubText));
                     g.FillEllipse(b, startX + i * spacing - d / 2f, band / 2f - d / 2f, d, d);
                 }
             }
@@ -255,7 +284,7 @@ internal sealed class RecordingOverlay : Form
 
         var color = Theme.StateColor(_state);
         var pulse = (float)(0.6 + 0.4 * Math.Sin((DateTime.Now - _since).TotalMilliseconds / 250.0));
-        using (var halo = new SolidBrush(Color.FromArgb((int)(90 * pulse), color)))
+        using (var halo = new SolidBrush(Color.FromArgb((int)(110 * pulse), color)))
         using (var dot = new SolidBrush(color))
         {
             g.FillEllipse(halo, 14, band / 2f - 11, 22, 22);
@@ -270,8 +299,8 @@ internal sealed class RecordingOverlay : Form
         var waveX0 = Width - 18 - _levels.Length * 4;
         var maxTextWidth = showWave ? Math.Max(80, waveX0 - 52) : Width - 60;
 
-        using (var font = new Font("Segoe UI Semibold", 10f))
-        using (var brush = new SolidBrush(Color.White))
+        using (var font = CreateOverlayFont())
+        using (var brush = new SolidBrush(Theme.OverlayText))
         using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
         {
             g.DrawString(label, font, brush, new RectangleF(44, band / 2f - 10, maxTextWidth, 24), sf);
@@ -279,18 +308,25 @@ internal sealed class RecordingOverlay : Form
 
         if (_preview is not null)
         {
-            using var font = new Font("Segoe UI", 9.5f);
-            using var brush = new SolidBrush(Color.FromArgb(203, 213, 225));
+            using var font = Theme.OverlayMonoFont ? new Font("Cascadia Mono", 9f) : new Font("Segoe UI", 9.5f);
+            using var brush = new SolidBrush(Theme.OverlaySubText);
             g.DrawString(_preview, font, brush, new RectangleF(20, band - 8, Width - 40, Height - band + 4));
         }
 
         if (showWave)
         {
-            using var bar = new SolidBrush(Color.FromArgb(200, color));
+            var waveStart = Theme.OverlayWaveStart ?? color;
+            var waveEnd = Theme.OverlayWaveEnd ?? color;
             for (var i = 0; i < _levels.Length; i++)
             {
-                var h = 3 + _levels[i] * (band - 22);
-                g.FillRectangle(bar, waveX0 + i * 4, band / 2f - h / 2, 2.5f, h);
+                var t = _levels.Length > 1 ? i / (float)(_levels.Length - 1) : 0f;
+                var barColor = Lerp(waveStart, waveEnd, t);
+                var h = Math.Max(4f, 4f + _levels[i] * (band - 22));
+                var x = waveX0 + i * 4f;
+                var y = band / 2f - h / 2f;
+                using var barPath = Theme.RoundedRect(new RectangleF(x, y, 2.8f, h), 1.4f);
+                using var bar = new SolidBrush(Color.FromArgb(225, barColor));
+                g.FillPath(bar, barPath);
             }
         }
     }

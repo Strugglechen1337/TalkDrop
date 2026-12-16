@@ -118,6 +118,10 @@ internal static class ScreenshotRenderer
         {
         }
 
+        public void PreviewOverlay(string themeMode)
+        {
+        }
+
         public void ApplyConfig()
         {
         }

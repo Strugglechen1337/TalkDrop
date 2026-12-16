@@ -51,6 +51,8 @@ internal interface IAppController
 
     void SwitchStyle(string style);
 
+    void PreviewOverlay(string themeMode);
+
     void ApplyConfig();
 
     Task DownloadNpuModelAsync();
