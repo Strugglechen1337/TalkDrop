@@ -1,9 +1,8 @@
-Feature-Release für TalkDrop – jetzt mit **„Markierten Text umformulieren“** per globalem Hotkey.
+Release v0.7.1 für TalkDrop – **„Markierten Text umformulieren“** (`Strg + Alt + R`) + aufgeräumte **NPU-Modellanzeige**.
 
-## Neu in v0.7.0
-- **Auswahl umformulieren (`Strg + Alt + R`):** Markierten Text in Outlook, Teams, Browser oder Ticketsystem direkt mit dem aktiven Stil (*Korrigiert*, *E-Mail*, *Ticket-Eintrag*, *Stichpunkte*, *Eigener Prompt*) umformulieren und an Ort und Stelle ersetzen – ganz ohne neu zu sprechen.
-- **Smart-Fallback:** Steht der Stil auf *Normal*, nutzt `Strg + Alt + R` automatisch **Korrigiert**.
-- **Sicher & schonend:** Deine bestehende Zwischenablage bleibt erhalten; ist nichts markiert, zeigt das Overlay kurz *„Kein Text markiert“*. Schlägt ein API-Aufruf fehl, bleibt dein markierter Text unangetastet.
+## Neu in v0.7.1
+- **Aufgeräumte NPU-Modellanzeige:** Breiteres Varianten-Dropdown ohne abgeschnittenen Text, lesbarer Modellname (z. B. *Whisper Large-V3-Turbo (Snapdragon NPU)* statt rohem ZIP-Ordnernamen) und sauber normalisierter Ordnerpfad.
+- **Auswahl umformulieren (`Strg + Alt + R`):** Markierten Text in Outlook, Teams, Browser oder Ticketsystem direkt mit dem aktiven Stil (*Korrigiert*, *E-Mail*, *Ticket-Eintrag*, *Stichpunkte*, *Eigener Prompt*) umformulieren und an Ort und Stelle ersetzen (bei Stil *Normal* automatisch **Korrigiert**).
 
 ## Update & Download
 - **Per eingebautem Updater:** In TalkDrop auf **Info → „Nach Updates suchen“ → „Jetzt aktualisieren“** (oder im Tray-Menü) klicken.

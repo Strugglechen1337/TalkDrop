@@ -168,7 +168,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     {
         get
         {
-            var dir = NpuModelStore.ResolveDirectory(Config.Npu);
+            var dir = Path.GetFullPath(NpuModelStore.ResolveDirectory(Config.Npu));
             if (_downloading)
             {
                 return "Modell wird heruntergeladen …";
@@ -180,12 +180,12 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
                 return $"Kein Modell installiert.\nOrdner: {dir}";
             }
 
-            var model = Path.GetFileName(Path.GetDirectoryName(files.Encoder)) ?? "whisper";
+            var variant = NpuModelStore.GetVariant(Config.Npu.ModelVariant);
             var loaded = TranscriberFactory.LoadedNpu;
             var runtime = _npuLoading
                 ? "wird geladen …"
                 : loaded is null ? "nicht geladen (lädt beim ersten Diktat)" : $"geladen, Zero-Copy {(loaded.UsesSharedMemory ? "aktiv" : "aus")}";
-            return $"Modell: {model}\nStatus: {runtime}\nOrdner: {dir}";
+            return $"Modell: {variant.Label} (Snapdragon NPU)\nStatus: {runtime}\nOrdner: {dir}";
         }
     }
 

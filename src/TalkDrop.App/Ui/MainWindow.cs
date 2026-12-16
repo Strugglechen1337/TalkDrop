@@ -64,7 +64,8 @@ internal sealed class MainWindow : Form
     private readonly CheckBox _vcPunct = Theme.Check("Gesprochene Satzzeichen umwandeln („Komma“, „Punkt“, „Fragezeichen“ …)");
 
     // ---- npu
-    private readonly ComboBox _npuVariant = Theme.Combo(NpuModelStore.Variants.Select(v => $"{v.Label} ({v.Size}) – {v.Description}").ToArray());
+    private readonly ComboBox _npuVariant = Theme.Combo(NpuModelStore.Variants.Select(v => $"{v.Label} ({v.Size})").ToArray());
+    private readonly Label _npuVariantHint = Theme.MakeLabel(string.Empty, Theme.Small, Theme.Muted);
     private readonly ComboBox _npuPerf = Theme.Combo("burst", "sustained_high_performance", "high_performance", "balanced", "power_saver");
     private readonly CheckBox _npuPreload = Theme.Check("Modell beim Start laden (erstes Diktat ohne Wartezeit)");
     private readonly CheckBox _npuPrompt = Theme.Check("Vokabelliste als Whisper-Prompt nutzen (bessere Schreibweise von Fachbegriffen)");
@@ -475,7 +476,12 @@ internal sealed class MainWindow : Form
         var root = PageRoot("NPU (Snapdragon)", "Whisper läuft lokal auf der Hexagon-NPU. Keine Cloud, kein Datenabfluss.");
 
         var status = new Card("Modell", null, CardWidth);
-        status.Row("Variante", _npuVariant);
+        _npuVariant.Width = 300;
+        _npuVariant.SelectedIndexChanged -= OnNpuVariantChanged;
+        _npuVariant.SelectedIndexChanged += OnNpuVariantChanged;
+        _npuVariantHint.Margin = new Padding(0, 9, 0, 0);
+        UpdateNpuVariantHint();
+        status.Row("Variante", _npuVariant, _npuVariantHint);
         status.Add(_npuStatus);
         status.Add(ButtonRow(
             Theme.Primary("Modell herunterladen", async (_, _) => await DownloadAsync()),
@@ -699,6 +705,14 @@ internal sealed class MainWindow : Form
         _historyList.EndUpdate();
     }
 
+    private void OnNpuVariantChanged(object? sender, EventArgs e) => UpdateNpuVariantHint();
+
+    private void UpdateNpuVariantHint()
+    {
+        var idx = Math.Clamp(_npuVariant.SelectedIndex, 0, NpuModelStore.Variants.Length - 1);
+        _npuVariantHint.Text = NpuModelStore.Variants[idx].Description;
+    }
+
     private void OnHomeStyleChanged(object? sender, EventArgs e)
     {
         if (_syncingHomeStyle || _homeStylePicker.SelectedIndex < 0)
@@ -770,6 +784,7 @@ internal sealed class MainWindow : Form
         _vcPunct.Checked = c.VoiceCommands.SpokenPunctuation;
 
         _npuVariant.SelectedIndex = Math.Max(0, Array.FindIndex(NpuModelStore.Variants, v => v.Id == NpuModelStore.GetVariant(c.Npu.ModelVariant).Id));
+        UpdateNpuVariantHint();
         _npuPerf.SelectedItem = _npuPerf.Items.Contains(c.Npu.PerformanceMode) ? c.Npu.PerformanceMode : "burst";
         _npuPreload.Checked = c.Npu.Preload;
         _npuPrompt.Checked = c.Npu.UseVocabularyPrompt;
