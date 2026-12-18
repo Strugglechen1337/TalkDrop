@@ -126,6 +126,10 @@ internal static class ScreenshotRenderer
         {
         }
 
+        public void ReplaceConfig(AppConfig config)
+        {
+        }
+
         public void ApplyConfig()
         {
         }

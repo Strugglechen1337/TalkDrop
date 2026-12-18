@@ -563,7 +563,7 @@ internal sealed class MainWindow : Form
         card.Row("Verlauf (Einträge)", _historySize, Hint("nur im Arbeitsspeicher, 0 = aus"));
         root.Controls.Add(card);
 
-        var paths = new Card("Speicherorte", null, CardWidth);
+        var paths = new Card("Speicherorte & Backup", "Export enthält alle Einstellungen, Hotkeys, Stile und dein Vokabular – niemals deine API-Keys.", CardWidth);
         paths.Add(Theme.MakeLabel(AppPaths.BaseDir + (AppPaths.IsPortable ? "  (Portable-Modus)" : string.Empty), Theme.Mono, Theme.Text, CardWidth - 60));
         paths.Add(ButtonRow(
             Theme.Secondary("Ordner öffnen", (_, _) => _app.OpenFolder(AppPaths.BaseDir)),
@@ -571,7 +571,9 @@ internal sealed class MainWindow : Form
             {
                 Directory.CreateDirectory(AppPaths.LogDir);
                 _app.OpenFolder(AppPaths.LogDir);
-            })));
+            }),
+            Theme.Secondary("Exportieren …", OnExportConfig),
+            Theme.Secondary("Importieren …", OnImportConfig)));
         root.Controls.Add(paths);
         return root;
     }
@@ -790,6 +792,63 @@ internal sealed class MainWindow : Form
 
     private static string DisplayHotkey(string combo) =>
         HotkeyDefinition.TryParse(combo, out var hk, out _) ? hk.ToDisplayString() : combo;
+
+    private void OnExportConfig(object? sender, EventArgs e)
+    {
+        using var dlg = new SaveFileDialog
+        {
+            Title = "TalkDrop-Einstellungen exportieren",
+            Filter = "JSON-Dateien (*.json)|*.json",
+            FileName = "talkdrop-config.json",
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            ConfigStore.ExportTo(_app.Config, dlg.FileName);
+            _saveStatus.ForeColor = Theme.Success;
+            _saveStatus.Text = "✓ Einstellungen exportiert (ohne API-Keys).";
+        }
+        catch (Exception ex)
+        {
+            _saveStatus.ForeColor = Theme.Danger;
+            _saveStatus.Text = "Export fehlgeschlagen: " + ex.Message;
+        }
+    }
+
+    private void OnImportConfig(object? sender, EventArgs e)
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "TalkDrop-Einstellungen importieren",
+            Filter = "JSON-Dateien (*.json)|*.json",
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            var imported = ConfigStore.ImportFrom(dlg.FileName);
+            _app.ReplaceConfig(imported);
+            if (!IsDisposed)
+            {
+                LoadValues();
+                RefreshLive();
+                _saveStatus.ForeColor = Theme.Success;
+                _saveStatus.Text = "✓ Einstellungen importiert (API-Keys bleiben unverändert).";
+            }
+        }
+        catch (Exception ex)
+        {
+            _saveStatus.ForeColor = Theme.Danger;
+            _saveStatus.Text = "Import fehlgeschlagen: " + ex.Message;
+        }
+    }
 
     private void OnHistoryCopy(object? sender, EventArgs e)
     {

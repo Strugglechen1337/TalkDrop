@@ -1,8 +1,7 @@
-Komfort-Release für TalkDrop – automatischer Rücksprung zum **Standard-Stil** nach einem einmaligen Stil-Einsatz!
+Komfort-Release für TalkDrop – **Export & Import** für alle Einstellungen, Hotkeys, Stile und dein Vokabular!
 
-## Neu in v0.9.2
-- **Auto-Reset zum Standard-Stil:** Unter **Stile & Befehle** lässt sich jetzt **„Nach jedem Diktat / Auswahl-Umformulieren automatisch zum Standard-Stil zurückkehren“** aktivieren (Standard-Ziel: **Korrigiert**, frei wählbar).
-  - Ideal, wenn du kurz auf *Stichpunkte*, *E-Mail*, *Ticket-Eintrag* oder *Fließtext* wechselst – nach dem einen Diktat (oder `Strg + Alt + R`) springt TalkDrop automatisch wieder zurück auf **Korrigiert** (im *Offenen Modus* bleibt der gewählte Stil während der Sitzung aktiv).
+## Neu in v0.9.3
+- **Einstellungen exportieren & importieren (ohne API-Keys):** Unter **Allgemein → Speicherorte & Backup** gibt es jetzt **„Exportieren …“** und **„Importieren …“**. Damit nimmst du dein komplettes Setup (Vokabular, Hotkeys, Stile, eigener Prompt, Theme, NPU-Einstellungen) als saubere JSON-Datei auf jeden anderen Rechner mit – deine DPAPI-verschlüsselten API-Keys werden dabei niemals exportiert.
 
 ## Update & Download
 - **Per eingebautem Updater:** In TalkDrop auf **Info → „Nach Updates suchen“ → „Jetzt aktualisieren“** (oder im Tray-Menü) klicken.

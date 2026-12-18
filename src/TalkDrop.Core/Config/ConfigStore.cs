@@ -63,4 +63,21 @@ public static class ConfigStore
         File.WriteAllText(tmp, JsonSerializer.Serialize(config, Options));
         File.Move(tmp, path, overwrite: true);
     }
+
+    /// <summary>Exports settings (without DPAPI secrets) to a user-chosen JSON file.</summary>
+    public static void ExportTo(AppConfig config, string filePath)
+    {
+        File.WriteAllText(filePath, JsonSerializer.Serialize(config, Options));
+        Log.Info($"Exported config to {filePath}");
+    }
+
+    /// <summary>Imports settings from a JSON file and applies config migrations.</summary>
+    public static AppConfig ImportFrom(string filePath)
+    {
+        var json = File.ReadAllText(filePath);
+        var config = JsonSerializer.Deserialize<AppConfig>(json, Options)
+                     ?? throw new InvalidOperationException("Die Datei enthält keine gültige TalkDrop-Konfiguration.");
+        Migrate(config);
+        return config;
+    }
 }

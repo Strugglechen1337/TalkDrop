@@ -140,7 +140,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
     // ================================================================ IAppController
 
-    public AppConfig Config { get; }
+    public AppConfig Config { get; private set; }
 
     public SecretStore Secrets { get; }
 
@@ -274,6 +274,14 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             ShowMainWindow();
             _window?.Navigate("general");
         }
+    }
+
+    public void ReplaceConfig(AppConfig config)
+    {
+        Config = config;
+        TranscriberFactory.ReleaseNpu();
+        ConfigStore.Save(Config);
+        ApplyConfig();
     }
 
     public void PreviewOverlay(string themeMode)

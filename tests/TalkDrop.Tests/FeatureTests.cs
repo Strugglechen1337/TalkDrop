@@ -231,6 +231,44 @@ public class DictationStyleTests
         Assert.Equal(DictationStyles.Bullets, settings.Style);
     }
 
+    [Fact]
+    public void ConfigStore_ExportAndImport_RoundTripsSettingsAndMigrates()
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), $"talkdrop-export-{Guid.NewGuid():N}.json");
+        try
+        {
+            var original = new AppConfig
+            {
+                Vocabulary = ["NetScaler", "FSLogix", "StoreFront"],
+                Ui = new UiSettings { Theme = "cyberpunk" },
+                PostProcess = new PostProcessSettings
+                {
+                    Style = DictationStyles.Corrected,
+                    ResetToDefaultAfterUse = true,
+                    DefaultStyle = DictationStyles.Corrected,
+                    OpenAiModel = "gpt-5-mini",
+                    CustomPrompt = "Eigener Test-Prompt",
+                },
+            };
+
+            ConfigStore.ExportTo(original, tmp);
+            var imported = ConfigStore.ImportFrom(tmp);
+
+            Assert.Equal(["NetScaler", "FSLogix", "StoreFront"], imported.Vocabulary);
+            Assert.Equal("cyberpunk", imported.Ui.Theme);
+            Assert.True(imported.PostProcess.ResetToDefaultAfterUse);
+            Assert.Equal("Eigener Test-Prompt", imported.PostProcess.CustomPrompt);
+            Assert.Equal(PostProcessSettings.DefaultOpenAiModel, imported.PostProcess.OpenAiModel);
+        }
+        finally
+        {
+            if (File.Exists(tmp))
+            {
+                File.Delete(tmp);
+            }
+        }
+    }
+
     private sealed class NoSecrets : TalkDrop.Core.Security.ISecretProvider
     {
         public string? Get(string name) => null;
