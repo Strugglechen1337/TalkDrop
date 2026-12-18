@@ -55,6 +55,8 @@ internal sealed class MainWindow : Form
 
     // ---- styles & commands
     private readonly RadioButton[] _styleRadios = DictationStyles.All.Select(s => Radio(DictationStyles.Label(s))).ToArray();
+    private readonly CheckBox _ppResetAfterUse = Theme.Check("Nach jedem Diktat / Auswahl-Umformulieren automatisch zum Standard-Stil zurückkehren");
+    private readonly ComboBox _ppDefaultStyle = Theme.Combo(DictationStyles.All.Select(DictationStyles.Label).ToArray());
     private readonly ComboBox _ppProvider = Theme.Combo("OpenAI", "Gemini", "Claude");
     private readonly TextBox _ppOpenAiModel = Theme.MakeTextBox(240);
     private readonly TextBox _ppGeminiModel = Theme.MakeTextBox(240);
@@ -466,6 +468,8 @@ internal sealed class MainWindow : Form
 
         styles.Add(Theme.MakeLabel("Eigener Prompt", Theme.BodyBold, Theme.Text));
         styles.Add(_ppCustom);
+        styles.Add(_ppResetAfterUse);
+        styles.Row("Standard-Stil", _ppDefaultStyle, Hint("zu diesem Stil wird zurückgewechselt"));
         root.Controls.Add(styles);
 
         var provider = new Card("Sprachmodell für Stile", "Nutzt den API-Key des jeweiligen Anbieters (Seite „Engines & API-Keys“).", CardWidth);
@@ -849,6 +853,9 @@ internal sealed class MainWindow : Form
         _ppGeminiModel.Text = c.PostProcess.GeminiModel;
         _ppClaudeModel.Text = c.PostProcess.ClaudeModel;
         _ppCustom.Text = c.PostProcess.CustomPrompt;
+        _ppResetAfterUse.Checked = c.PostProcess.ResetToDefaultAfterUse;
+        var defaultIdx = Array.IndexOf(DictationStyles.All, c.PostProcess.DefaultStyle);
+        _ppDefaultStyle.SelectedIndex = defaultIdx >= 0 ? defaultIdx : Array.IndexOf(DictationStyles.All, DictationStyles.Corrected);
         _vcEnabled.Checked = c.VoiceCommands.Enabled;
         _vcPunct.Checked = c.VoiceCommands.SpokenPunctuation;
 
@@ -991,6 +998,8 @@ internal sealed class MainWindow : Form
         c.PostProcess.GeminiModel = string.IsNullOrWhiteSpace(_ppGeminiModel.Text) ? new PostProcessSettings().GeminiModel : _ppGeminiModel.Text.Trim();
         c.PostProcess.ClaudeModel = string.IsNullOrWhiteSpace(_ppClaudeModel.Text) ? new PostProcessSettings().ClaudeModel : _ppClaudeModel.Text.Trim();
         c.PostProcess.CustomPrompt = _ppCustom.Text.Trim();
+        c.PostProcess.ResetToDefaultAfterUse = _ppResetAfterUse.Checked;
+        c.PostProcess.DefaultStyle = DictationStyles.All[Math.Max(0, _ppDefaultStyle.SelectedIndex)];
         c.VoiceCommands.Enabled = _vcEnabled.Checked;
         c.VoiceCommands.SpokenPunctuation = _vcPunct.Checked;
 

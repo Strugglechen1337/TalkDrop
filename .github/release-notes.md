@@ -1,7 +1,8 @@
-Kleines Komfort-Release für TalkDrop – neuer Diktat-Stil **Fließtext**.
+Komfort-Release für TalkDrop – automatischer Rücksprung zum **Standard-Stil** nach einem einmaligen Stil-Einsatz!
 
-## Neu in v0.9.1
-- **Neuer Stil „Fließtext“:** Verwandelt Stichpunkte, Spiegelstriche (`- …`) oder abgehackte Notizen per Diktat oder Auswahl-Umformulieren (`Strg + Alt + R`) in sauberen, zusammenhängenden Fließtext ohne Spiegelstriche, Anrede oder Überschriften. Der Stil *Korrigiert* bleibt wie gewohnt minimalistisch und erhält absichtliche Aufzählungen.
+## Neu in v0.9.2
+- **Auto-Reset zum Standard-Stil:** Unter **Stile & Befehle** lässt sich jetzt **„Nach jedem Diktat / Auswahl-Umformulieren automatisch zum Standard-Stil zurückkehren“** aktivieren (Standard-Ziel: **Korrigiert**, frei wählbar).
+  - Ideal, wenn du kurz auf *Stichpunkte*, *E-Mail*, *Ticket-Eintrag* oder *Fließtext* wechselst – nach dem einen Diktat (oder `Strg + Alt + R`) springt TalkDrop automatisch wieder zurück auf **Korrigiert** (im *Offenen Modus* bleibt der gewählte Stil während der Sitzung aktiv).
 
 ## Update & Download
 - **Per eingebautem Updater:** In TalkDrop auf **Info → „Nach Updates suchen“ → „Jetzt aktualisieren“** (oder im Tray-Menü) klicken.

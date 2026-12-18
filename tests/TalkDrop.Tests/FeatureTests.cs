@@ -202,6 +202,35 @@ public class DictationStyleTests
     public void EffectiveRewriteStyle_FallsBackFromNormalToCorrected(string active, string expected) =>
         Assert.Equal(expected, TrayApplicationContext.EffectiveRewriteStyle(active));
 
+    [Fact]
+    public void TryResetStyleToDefault_ResetsAfterOneShotStyle()
+    {
+        var settings = new PostProcessSettings
+        {
+            Style = DictationStyles.Bullets,
+            ResetToDefaultAfterUse = true,
+            DefaultStyle = DictationStyles.Corrected,
+        };
+
+        Assert.True(TrayApplicationContext.TryResetStyleToDefault(settings));
+        Assert.Equal(DictationStyles.Corrected, settings.Style);
+        Assert.False(TrayApplicationContext.TryResetStyleToDefault(settings));
+    }
+
+    [Fact]
+    public void TryResetStyleToDefault_DoesNothingWhenDisabled()
+    {
+        var settings = new PostProcessSettings
+        {
+            Style = DictationStyles.Bullets,
+            ResetToDefaultAfterUse = false,
+            DefaultStyle = DictationStyles.Corrected,
+        };
+
+        Assert.False(TrayApplicationContext.TryResetStyleToDefault(settings));
+        Assert.Equal(DictationStyles.Bullets, settings.Style);
+    }
+
     private sealed class NoSecrets : TalkDrop.Core.Security.ISecretProvider
     {
         public string? Get(string name) => null;

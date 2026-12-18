@@ -725,6 +725,11 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
                 ? rawText.Trim()
                 : null;
             AddHistory(new HistoryEntry(DateTime.Now, text.Trim(), engineBadge, audioSeconds, result.Duration.TotalSeconds, original));
+
+            if (!fromOpenMode)
+            {
+                MaybeResetStyleToDefault();
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -1156,6 +1161,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             Log.Info($"Rewrote selection ({selected.Length} -> {rewritten.Length} chars) as {style} in {sw.ElapsedMilliseconds} ms");
             await InsertSafeAsync(rewritten);
             AddHistory(new HistoryEntry(DateTime.Now, rewritten, $"Auswahl · {DictationStyles.Label(style)}", 0, sw.Elapsed.TotalSeconds));
+            MaybeResetStyleToDefault();
         }
         catch (OperationCanceledException)
         {
@@ -1169,6 +1175,35 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         {
             _rewriting = false;
             _hotkeys.SetCancelActive(_recorder.IsRecording || _transcribing > 0);
+            UpdateState();
+        }
+    }
+
+    internal static bool TryResetStyleToDefault(PostProcessSettings settings)
+    {
+        if (!settings.ResetToDefaultAfterUse)
+        {
+            return false;
+        }
+
+        var target = DictationStyles.All.Contains(settings.DefaultStyle)
+            ? settings.DefaultStyle
+            : DictationStyles.Corrected;
+        if (settings.Style == target)
+        {
+            return false;
+        }
+
+        settings.Style = target;
+        return true;
+    }
+
+    private void MaybeResetStyleToDefault()
+    {
+        if (TryResetStyleToDefault(Config.PostProcess))
+        {
+            ConfigStore.Save(Config);
+            Log.Info($"Auto-reset style back to '{Config.PostProcess.Style}'");
             UpdateState();
         }
     }

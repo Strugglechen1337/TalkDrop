@@ -8,6 +8,6 @@
     <RuntimeIdentifiers>win-arm64;win-x64</RuntimeIdentifiers>
     <Company>TalkDrop</Company>
     <Product>TalkDrop</Product>
-    <Version>0.9.1</Version>
+    <Version>0.9.2</Version>
   </PropertyGroup>
 </Project>

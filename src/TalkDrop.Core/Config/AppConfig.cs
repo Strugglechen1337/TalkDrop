@@ -198,8 +198,14 @@ public sealed class PostProcessSettings
     /// <summary>Kept for old configs; the active style decides.</summary>
     public bool Enabled { get; set; }
 
-    /// <summary>"normal" (no rewrite), "corrected", "ticket", "mail", "bullets", "custom".</summary>
+    /// <summary>"normal" (no rewrite), "corrected", "prose", "ticket", "mail", "bullets", "custom".</summary>
     public string Style { get; set; } = DictationStyles.Normal;
+
+    /// <summary>When true, automatically switches back to <see cref="DefaultStyle"/> after a dictation or selection rewrite.</summary>
+    public bool ResetToDefaultAfterUse { get; set; }
+
+    /// <summary>Target style used when <see cref="ResetToDefaultAfterUse"/> is enabled.</summary>
+    public string DefaultStyle { get; set; } = DictationStyles.Corrected;
 
     /// <summary>"openai", "gemini" or "claude" – uses the API key of that provider.</summary>
     public string Provider { get; set; } = EngineIds.OpenAi;
