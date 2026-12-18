@@ -226,16 +226,18 @@ public static class DictationStyles
 {
     public const string Normal = "normal";
     public const string Corrected = "corrected";
+    public const string Prose = "prose";
     public const string Ticket = "ticket";
     public const string Mail = "mail";
     public const string Bullets = "bullets";
     public const string Custom = "custom";
 
-    public static readonly string[] All = [Normal, Corrected, Ticket, Mail, Bullets, Custom];
+    public static readonly string[] All = [Normal, Corrected, Prose, Ticket, Mail, Bullets, Custom];
 
     public static string Label(string style) => style switch
     {
         Corrected => "Korrigiert",
+        Prose => "Fließtext",
         Ticket => "Ticket-Eintrag",
         Mail => "E-Mail",
         Bullets => "Stichpunkte",

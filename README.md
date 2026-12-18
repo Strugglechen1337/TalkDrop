@@ -102,7 +102,8 @@ Ein **Stil** formt das Diktat nach der Erkennung per Sprachmodell um (OpenAI `gp
 | Stil | Ergebnis |
 |---|---|
 | Normal | Text wie gesprochen (keine KI-Nachbearbeitung) |
-| **Korrigiert** | nur Rechtschreibung, Grammatik, Füllwörter („äh“, „halt“), Selbstkorrekturen und falsch erkannte Fachbegriffe – deine Formulierung bleibt |
+| **Korrigiert** | nur Rechtschreibung, Grammatik, Füllwörter („äh“, „halt“), Selbstkorrekturen und falsch erkannte Fachbegriffe – deine Formulierung und Aufzählungen bleiben |
+| **Fließtext** | verwandelt Stichpunkte oder kurze Notizen in zusammenhängenden Fließtext ohne Spiegelstriche |
 | Ticket-Eintrag | sachlich, gegliedert in Problem / Durchgeführte Schritte / Ergebnis |
 | E-Mail | Anrede, Text, Grußformel |
 | Stichpunkte | knappe Liste |

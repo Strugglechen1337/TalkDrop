@@ -26,6 +26,10 @@ public static class TextRewriter
             "(bei „nein, ich meine …“ gilt die korrigierte Aussage). Korrigiere offensichtlich falsch erkannte Wörter, " +
             "besonders Fachbegriffe, anhand des Zusammenhangs. Behalte Wortwahl, Satzbau, Reihenfolge, Tonfall und Länge bei – " +
             "nicht umformulieren, nicht zusammenfassen, nichts ergänzen. Zeilenumbrüche und Aufzählungen bleiben erhalten.",
+        DictationStyles.Prose =>
+            "Formuliere den Text als sauberen, zusammenhängenden Fließtext ohne Spiegelstriche, Aufzählungszeichen oder Stichpunkt-Formatierung. " +
+            "Verbinde einzelne Stichpunkte oder kurze Notizen flüssig zu vollständigen Sätzen, entferne Füllwörter und korrigiere Rechtschreibung und Grammatik. " +
+            "Keine E-Mail-Anrede, keine Grußformel, keine Überschriften.",
         DictationStyles.Ticket =>
             "Formuliere daraus einen sachlichen Ticket-Eintrag für ein IT-Ticketsystem: kurze, präzise Sätze im Perfekt oder Präsens, " +
             "keine Anrede, keine Ich-Form-Floskeln. Wenn sinnvoll gegliedert in 'Problem:', 'Durchgeführte Schritte:' und 'Ergebnis/Nächste Schritte:'.",

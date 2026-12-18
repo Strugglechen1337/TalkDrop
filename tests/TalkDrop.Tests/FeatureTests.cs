@@ -196,6 +196,7 @@ public class DictationStyleTests
     [Theory]
     [InlineData(DictationStyles.Normal, DictationStyles.Corrected)]
     [InlineData(DictationStyles.Corrected, DictationStyles.Corrected)]
+    [InlineData(DictationStyles.Prose, DictationStyles.Prose)]
     [InlineData(DictationStyles.Mail, DictationStyles.Mail)]
     [InlineData(DictationStyles.Ticket, DictationStyles.Ticket)]
     public void EffectiveRewriteStyle_FallsBackFromNormalToCorrected(string active, string expected) =>
