@@ -735,7 +735,7 @@ internal sealed class MainWindow : Form
         insert.Row("Methode", _insertMode);
         insert.Row("Tippen in Apps", _typeApps);
         insert.Add(Hint("Prozessnamen ohne .exe, kommagetrennt (z. B. wfica32, mstsc, msrdc)"));
-        insert.Row("Zeilenumbruch beim Tippen", _typedNewline);
+        insert.Row("Zeilenumbruch", _typedNewline);
         root.Controls.Add(insert);
 
         var card = new Card(CardWidth, "Verhalten & Darstellung");
