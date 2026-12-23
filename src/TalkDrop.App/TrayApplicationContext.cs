@@ -497,6 +497,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         {
             _recorder.Start();
             _recordingStyle = StyleFor(TextInserter.CurrentWindow());
+            PrepareRewrite(_recordingStyle);
             _maxTimer.Interval = Math.Max(5, Config.MaxRecordingSeconds) * 1000;
             _maxTimer.Start();
             _hotkeys.SetCancelActive(true);
@@ -737,6 +738,18 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             ? style
             : Config.PostProcess.Style;
 
+    /// <summary>Gets the connection for the style ready in the background; returns at once.</summary>
+    private void PrepareRewrite(string style)
+    {
+        if (style != DictationStyles.Normal)
+        {
+            var settings = Config.PostProcess.WithStyle(style);
+            var secrets = Secrets;
+            var token = _cts.Token;
+            _ = Task.Run(() => TextRewriter.WarmUpAsync(settings, secrets, token));
+        }
+    }
+
     // ================================================================ pipeline
 
     /// <param name="target">Window that had the focus when the user finished speaking; null = no check.</param>
@@ -778,6 +791,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
         _transcribing++;
         _workStyle = style;
+        PrepareRewrite(style); // after a long recording or in open mode the connection may be closed again
         _hotkeys.SetCancelActive(true);
         UpdateState();
         try
@@ -823,9 +837,10 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
                     using var rewriteTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                     rewriteTimeout.CancelAfter(TimeSpan.FromSeconds(45));
                     var sw = Stopwatch.StartNew();
-                    text = await TextRewriter.RewriteAsync(text, Config.PostProcess.WithStyle(style), Secrets, rewriteTimeout.Token, Config.Vocabulary);
+                    var rewrite = await TextRewriter.RewriteAsync(text, Config.PostProcess.WithStyle(style), Secrets, rewriteTimeout.Token, Config.Vocabulary);
+                    text = rewrite.Text;
                     appliedStyle = true;
-                    Log.Info($"Rewritten as {style} in {sw.ElapsedMilliseconds} ms");
+                    Log.Info($"Rewritten as {style} via {rewrite.LogInfo} in {sw.ElapsedMilliseconds} ms");
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
                 {
@@ -1495,13 +1510,14 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(90));
-            var rewritten = await TextRewriter.RewriteAsync(selected, rewriteSettings, Secrets, timeout.Token, Config.Vocabulary);
+            var rewrite = await TextRewriter.RewriteAsync(selected, rewriteSettings, Secrets, timeout.Token, Config.Vocabulary);
+            var rewritten = rewrite.Text;
             if (string.IsNullOrWhiteSpace(rewritten) || timeout.IsCancellationRequested)
             {
                 return;
             }
 
-            Log.Info($"Rewrote selection ({selected.Length} -> {rewritten.Length} chars) as {style} in {sw.ElapsedMilliseconds} ms");
+            Log.Info($"Rewrote selection ({selected.Length} -> {rewritten.Length} chars) as {style} via {rewrite.LogInfo} in {sw.ElapsedMilliseconds} ms");
             AddHistory(new HistoryEntry(DateTime.Now, rewritten, $"Auswahl · {DictationStyles.Label(style)}", 0, sw.Elapsed.TotalSeconds));
             notice = await TryInsertAsync(rewritten, target);
             MaybeResetStyleToDefault();

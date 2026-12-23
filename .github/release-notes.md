@@ -1,22 +1,9 @@
-TalkDrop bekommt eine aufgeräumte Oberfläche, versteht lange und schnelle Diktate vollständig und kann jetzt auch Audiodateien.
+Kleines Update: Stile wie „Korrigiert“ sind etwas schneller fertig, und das Log zeigt, welcher Anbieter gearbeitet hat.
 
-## Neu in v0.9.5
-- **Audiodateien in Text umwandeln:** Neue Seite „Audiodatei“ für MP3, M4A, WAV, WMA und MP4 – mit Fortschritt, Abbrechen, Kopieren und Speichern.
-- **Stil je Programm:** Zum Beispiel in Outlook automatisch „E-Mail“, im Ticketsystem „Ticket-Eintrag“.
-- **Ersetzungen & Textbausteine:** „Netz Skaler“ wird immer zu „NetScaler“, „Baustein Gruß“ zu einem ganzen Absatz.
-- **Pause bei Anrufen:** Der offene Modus hält bei Anrufen in Teams, Zoom und Webex an und macht danach von selbst weiter.
-- **Erneut senden im Fenster:** Nicht erkannte Aufnahmen stehen jetzt direkt auf der Übersicht.
-
-## Verbessert
-- **Übersichtlicher:** neue Startseite, selten gebrauchte Einstellungen unter „Erweitert“, verständlichere Texte, Sprache per Auswahlliste.
-- **Richtig skaliert:** Fenster und Overlay passen sich an 125 %, 150 % und mehr an.
-- **Schneller:** Seitenwechsel im Fenster dauern nur noch einen Bruchteil der Zeit.
-
-## Behoben
-- Diktate über 30 Sekunden wurden auf der NPU mitten im Wort geteilt; bei schnellem Sprechen konnte das Ende fehlen.
-- Kurze Tonstücke konnten in seltenen Fällen vertauscht werden, wenn der Rechner stark ausgelastet war.
-- Eine noch nicht gespeicherte Auswahl bei Engine oder Stil sprang von selbst zurück.
-- Eine beschädigte Einstellungsdatei führte zum Verlust aller Einstellungen. Jetzt gibt es eine Sicherung.
+## Verbessert in v0.9.6
+- **Schnellere Stile:** TalkDrop baut die Verbindung zum Anbieter schon auf, während du noch sprichst. Dabei werden weder API-Key noch Text gesendet.
+- **Gemini und Claude antworten zügiger:** Für Korrekturen und Umformulierungen denken sie nicht mehr lange nach. Der Stil „Eigener Prompt“ bleibt unverändert.
+- **Aussagekräftigeres Log:** Bei jedem Stil stehen jetzt Anbieter, Modell, Dauer und Umfang dabei – weiterhin ohne deinen Text.
 
 ## Update & Download
 - **Per eingebautem Updater:** In TalkDrop auf **Info → „Nach Updates suchen“ → „Jetzt aktualisieren“** (oder im Tray-Menü) klicken.

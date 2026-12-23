@@ -10,9 +10,11 @@ public static class Http
 {
     private static readonly Lazy<HttpClient> SharedLazy = new(() =>
     {
-        var handler = new HttpClientHandler
+        var handler = new SocketsHttpHandler
         {
             UseProxy = true,
+            // The connection opened when a recording starts has to survive until the text is ready.
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
             DefaultProxyCredentials = CredentialCache.DefaultCredentials,
             AutomaticDecompression = DecompressionMethods.All,
         };

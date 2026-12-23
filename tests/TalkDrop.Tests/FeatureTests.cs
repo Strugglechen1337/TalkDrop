@@ -179,8 +179,8 @@ public class DictationStyleTests
     [Fact]
     public async Task Normal_ReturnsTextUnchanged_WithoutNetwork()
     {
-        var text = await TextRewriter.RewriteAsync("äh hallo", new PostProcessSettings(), new NoSecrets(), CancellationToken.None);
-        Assert.Equal("äh hallo", text);
+        var result = await TextRewriter.RewriteAsync("äh hallo", new PostProcessSettings(), new NoSecrets(), CancellationToken.None);
+        Assert.Equal("äh hallo", result.Text);
     }
 
     [Theory]
