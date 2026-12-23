@@ -79,7 +79,7 @@ internal sealed class RecordingOverlay : Form
 
         if (_toastActive)
         {
-            return new Size(_toastCount > 0 ? 340 : 300, 52);
+            return ToastSize();
         }
 
         var sample = _state is AppState.Recording or AppState.Listening
@@ -90,6 +90,17 @@ internal sealed class RecordingOverlay : Form
         var waveWidth = _state is AppState.Recording or AppState.Listening ? _levels.Length * 4 + 28 : 24;
         var needed = 44 + textWidth + waveWidth;
         return new Size(Math.Clamp(needed, 300, 520), 52);
+    }
+
+    private Size ToastSize()
+    {
+        if (_toastCount > 0)
+        {
+            return new Size(340, 52);
+        }
+
+        using var font = CreateOverlayFont();
+        return new Size(Math.Clamp(64 + TextRenderer.MeasureText(_toastText, font).Width, 300, 520), 52);
     }
 
     private static Font CreateOverlayFont() =>
@@ -140,8 +151,7 @@ internal sealed class RecordingOverlay : Form
         _toastCount = totalCount;
         _preview = null;
 
-        var width = totalCount > 0 ? 340 : 300;
-        var size = new Size(width, 52);
+        var size = ToastSize();
         if (Size != size)
         {
             Size = size;

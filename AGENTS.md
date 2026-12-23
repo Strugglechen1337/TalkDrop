@@ -12,10 +12,10 @@ Details: `docs/KONZEPT.md`. Arbeitsreihenfolge: `docs/ROADMAP.md` (Phase für Ph
 1. **Kein Admin:** keine Dienste, keine Treiber, keine MSI/HKLM-Schreibzugriffe, kein Schreiben nach `Program Files`. Nur `%LOCALAPPDATA%\TalkDrop\` oder neben der EXE.
 2. **Target:** `net10.0-windows`, `RuntimeIdentifier` `win-arm64`, self-contained, `PublishSingleFile`. Kein natives x64-only-Paket einbinden, ohne ARM64-Alternative zu prüfen.
 3. **Secrets:** API-Keys nur über `SecretStore` (DPAPI, `DataProtectionScope.CurrentUser`). Nie loggen, nie in `config.sample.json`, nie committen.
-4. **Audio:** nur im RAM, nach der Transkription verwerfen. Kein Audio auf Platte, außer Debug-Flag ist explizit gesetzt.
+4. **Audio:** nur im RAM, nach der Transkription verwerfen (fehlgeschlagene Aufnahmen bleiben im RAM, bis sie erneut gesendet werden). Kein Audio auf Platte, außer Debug-Flag ist explizit gesetzt.
 5. **Engines:** jede Engine implementiert `ITranscriber` (`src/TalkDrop.Core/Abstractions`). Pipeline kennt keine konkrete Engine.
 6. **Hotkey:** Toggle über `RegisterHotKey`; Low-Level-Hook (`WH_KEYBOARD_LL`) nur für Push-to-Talk und gekapselt.
-7. **Einfügen:** Clipboard sichern → Text setzen → `SendInput` Ctrl+V → Clipboard wiederherstellen.
+7. **Einfügen:** Text zuerst in den Verlauf → prüfen, ob das Zielfenster noch vorn ist → Clipboard sichern (`ClipboardSnapshot`) → Text setzen → `SendInput` Ctrl+V → Clipboard wiederherstellen.
 8. **Netzwerk:** `HttpClient` mit System-Proxy und `DefaultCredentials` (Firmen-Proxy).
 9. **Sprache:** UI-Texte Deutsch, Code und Kommentare Englisch.
 

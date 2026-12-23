@@ -6,12 +6,12 @@
   <a href="https://github.com/Strugglechen1337/TalkDrop/actions/workflows/build.yml"><img src="https://github.com/Strugglechen1337/TalkDrop/actions/workflows/build.yml/badge.svg" alt="Build"></a>
   <img src="https://img.shields.io/badge/Windows-ARM64%20%7C%20x64-0078D4?logo=windows" alt="Windows ARM64 | x64">
   <img src="https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet" alt=".NET 10">
-  <img src="https://img.shields.io/badge/NPU-Snapdragon%20X%20%2F%20X2-3253DC?logo=qualcomm" alt="Snapdragon NPU">
+  <img src="https://img.shields.io/badge/NPU-Snapdragon%20X2%20Elite-3253DC?logo=qualcomm" alt="Snapdragon NPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-MIT-22C55E" alt="MIT"></a>
 </p>
 
 **TalkDrop** ist eine portable Diktier-App für Windows. Hotkey drücken, sprechen, loslassen – der Text landet dort, wo der Cursor steht: in Outlook, Teams, im Ticketsystem, im Browser.
-Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon-Laptops. Wer keine NPU hat oder lieber die Cloud nutzt, schaltet auf **OpenAI** oder **Google Gemini** um.
+Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Laptops mit Snapdragon X2 Elite. Wer keine NPU hat oder lieber die Cloud nutzt, schaltet auf **OpenAI** oder **Google Gemini** um.
 
 > *English:* Portable push-to-talk dictation for Windows on ARM. Whisper runs locally on the Snapdragon Hexagon NPU (ONNX Runtime + QNN), with OpenAI/Gemini as cloud fallback. No admin rights needed.
 
@@ -23,7 +23,7 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 
 - 🎙 **Push-to-Talk oder Toggle** – global per Hotkey, in jeder Anwendung, mit Live-Vorschau im Overlay
 - 👂 **Offener Modus** – einmal drücken, TalkDrop hört zu und fügt nach jeder Sprechpause den Satz ein
-- ⚡ **Whisper auf der Snapdragon-NPU** – lokal, schnell, kein Audio verlässt das Gerät
+- ⚡ **Whisper auf der Snapdragon-NPU** (X2 Elite) – lokal, schnell, kein Audio verlässt das Gerät
 - ☁ **OpenAI & Gemini** als Alternative – eigene API-Keys, verschlüsselt mit Windows-DPAPI
 - ✍ **Diktat-Stile & Auswahl umformulieren** – per Hotkey (`Strg + Alt + M`, mit kurzem Overlay-Aufleuchten), Tray-Menü oder Startseite zwischen Normal, Korrigiert, Ticket-Eintrag, E-Mail, Stichpunkten oder eigenem Prompt wechseln (OpenAI, Gemini oder **Claude**) – und mit `Strg + Alt + R` beliebigen markierten Text direkt umformulieren
 - 🗣 **Sprachbefehle** – „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“
@@ -32,7 +32,8 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Snapdragon
 - 🧳 **Einzelne `.exe`, ohne Admin-Rechte** – kein Entpacken, keine Installation, läuft auf verwalteten Firmen-Laptops, inkl. eingebautem **SHA-256-Selbst-Updater**
 - 🧹 **Kein Phantom-Text** – Silero-VAD und Stille-Erkennung, typische Whisper-Halluzinationen werden gefiltert
 - 🌓 **Themes (Hell, Dunkel, Cyberpunk, Matrix, Synthwave)** mit Neon-Glow-Overlay, Mikrofonauswahl mit Pegeltest, eingebauter **Selbst-Updater mit SHA-256-Prüfung** (ohne Admin-Rechte)
-- 🔒 **Datenschutz** – Audio nur im Arbeitsspeicher, Verlauf nie auf der Platte
+- 🔒 **Datenschutz** – Audio nur im Arbeitsspeicher, Verlauf nie auf der Platte, Diktate nicht im Windows-Zwischenablageverlauf
+- 🛟 **Nichts geht verloren** – schlägt die Erkennung fehl, lässt sich die Aufnahme über das Tray-Menü erneut senden; wechselst du das Fenster, bleibt der Text im Verlauf
 
 ## Screenshots
 
@@ -81,7 +82,7 @@ Alle Kombinationen lassen sich im Fenster unter **Hotkeys** per Tastendruck neu 
 
 | Engine | Läuft | Daten verlassen das Gerät | Voraussetzung |
 |---|---|---|---|
-| **NPU** (Standard) | lokal, Hexagon-NPU | nein | Snapdragon X / X2, Modell-Download |
+| **NPU** (Standard) | lokal, Hexagon-NPU | nein | Snapdragon X2 Elite, Modell-Download |
 | **OpenAI** | Cloud | ja | API-Key (`gpt-transcribe`, konfigurierbar) |
 | **Gemini** | Cloud | ja | API-Key (`gemini-flash-latest`, konfigurierbar) |
 
@@ -113,7 +114,7 @@ Ein **Stil** formt das Diktat nach der Erkennung per Sprachmodell um (OpenAI `gp
 
 ## Einfügen in Citrix, RDP & Co.
 
-Standardmäßig fügt TalkDrop per Zwischenablage ein (deine Zwischenablage wird danach wiederhergestellt). In Remote-Sitzungen (Citrix Workspace, mstsc, Windows App/AVD, Hyper-V, VMware Horizon) **tippt** TalkDrop den Text stattdessen als Unicode-Tastenanschläge – das funktioniert auch, wenn die Zwischenablage-Umleitung per Policy gesperrt ist. Zeilenumbrüche werden als Umschalt+Enter gesendet, damit Chats nicht vorzeitig abschicken. Methode und App-Liste sind unter **Allgemein** einstellbar.
+Standardmäßig fügt TalkDrop per Zwischenablage ein (Texte, Formatierung, Bilder und Dateien in deiner Zwischenablage werden danach wiederhergestellt). Eingefügt wird nur in das Fenster, in dem du beim Loslassen warst – hast du inzwischen gewechselt, bleibt der Text im Verlauf und `Strg + Alt + V` fügt ihn ein. In Remote-Sitzungen (Citrix Workspace, mstsc, Windows App/AVD, Hyper-V, VMware Horizon) **tippt** TalkDrop den Text stattdessen als Unicode-Tastenanschläge – das funktioniert auch, wenn die Zwischenablage-Umleitung per Policy gesperrt ist. Zeilenumbrüche werden als Umschalt+Enter gesendet, damit Chats nicht vorzeitig abschicken. Methode und App-Liste sind unter **Allgemein** einstellbar.
 
 ## So funktioniert's
 

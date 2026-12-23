@@ -13,6 +13,9 @@ namespace TalkDrop.PostProcess;
 /// </summary>
 public static class TextRewriter
 {
+    // Claude counts its thinking towards this limit as well, so it has to be well above the text length.
+    private const int ClaudeMaxTokens = 16000;
+
     private const string BaseRules =
         "Du bekommst einen diktierten Text (Spracherkennung, kann Erkennungsfehler enthalten). " +
         "Gib ausschließlich das Ergebnis zurück – keine Einleitung, keine Erklärungen, kein Markdown-Codeblock. " +
@@ -109,8 +112,28 @@ public static class TextRewriter
             throw new InvalidOperationException($"OpenAI HTTP {(int)response.StatusCode}: {ErrorMessage(body)}");
         }
 
+        return ParseOpenAiResponse(body);
+    }
+
+    public static string ParseOpenAiResponse(string body)
+    {
         using var doc = JsonDocument.Parse(body);
-        return doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+        var choice = doc.RootElement.GetProperty("choices")[0];
+        EnsureComplete("OpenAI", choice, "finish_reason", "stop");
+        return choice.GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+    }
+
+    /// <summary>
+    /// Rejects answers that ended early (length limit, content filter, refusal). They would otherwise
+    /// replace the user's text with half of it. A missing reason is accepted (compatible servers).
+    /// </summary>
+    private static void EnsureComplete(string provider, JsonElement element, string property, params string[] complete)
+    {
+        if (element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String &&
+            value.GetString() is { Length: > 0 } reason && !complete.Contains(reason))
+        {
+            throw new InvalidOperationException($"Die Antwort von {provider} ist unvollständig ({reason}) und wurde verworfen.");
+        }
     }
 
     private static async Task<string> GeminiAsync(string system, string text, string model, string key, CancellationToken ct)
@@ -135,16 +158,24 @@ public static class TextRewriter
             throw new InvalidOperationException($"Gemini HTTP {(int)response.StatusCode}: {ErrorMessage(body)}");
         }
 
+        return ParseGeminiResponse(body);
+    }
+
+    public static string ParseGeminiResponse(string body)
+    {
         using var doc = JsonDocument.Parse(body);
         var sb = new StringBuilder();
-        if (doc.RootElement.TryGetProperty("candidates", out var candidates) && candidates.GetArrayLength() > 0 &&
-            candidates[0].TryGetProperty("content", out var content) && content.TryGetProperty("parts", out var parts))
+        if (doc.RootElement.TryGetProperty("candidates", out var candidates) && candidates.GetArrayLength() > 0)
         {
-            foreach (var part in parts.EnumerateArray())
+            EnsureComplete("Gemini", candidates[0], "finishReason", "STOP");
+            if (candidates[0].TryGetProperty("content", out var content) && content.TryGetProperty("parts", out var parts))
             {
-                if (part.TryGetProperty("text", out var t))
+                foreach (var part in parts.EnumerateArray())
                 {
-                    sb.Append(t.GetString());
+                    if (part.TryGetProperty("text", out var t))
+                    {
+                        sb.Append(t.GetString());
+                    }
                 }
             }
         }
@@ -157,7 +188,7 @@ public static class TextRewriter
         var payload = new
         {
             model = settings.ClaudeModel,
-            max_tokens = 2048,
+            max_tokens = ClaudeMaxTokens,
             system,
             messages = new object[]
             {
@@ -185,6 +216,7 @@ public static class TextRewriter
     public static string ParseClaudeResponse(string body)
     {
         using var doc = JsonDocument.Parse(body);
+        EnsureComplete("Claude", doc.RootElement, "stop_reason", "end_turn", "stop_sequence");
         var sb = new StringBuilder();
         if (doc.RootElement.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Array)
         {

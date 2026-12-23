@@ -7,15 +7,26 @@ namespace TalkDrop.App;
 
 /// <summary>
 /// Puts text into the foreground window, either by pasting (clipboard + Ctrl+V, clipboard restored)
-/// or by typing it as Unicode key events. Typing needs no clipboard, so it also works in Citrix/RDP
+/// or by typing it as Unicode key events. If the user switched windows in the meantime, nothing is
+/// inserted. Typing needs no clipboard, so it also works in Citrix/RDP
 /// sessions where clipboard redirection is disabled. Must run on the STA UI thread.
 /// Cannot reach elevated windows (UIPI).
 /// </summary>
 internal static class TextInserter
 {
-    public static async Task InsertAsync(string text, InsertSettings settings)
+    /// <summary>The window that has the focus right now, or null if there is none.</summary>
+    public static IntPtr? CurrentWindow() => GetForegroundWindow() is var hwnd && hwnd != IntPtr.Zero ? hwnd : null;
+
+    /// <param name="target">Window the text belongs to; null = whatever is in front.</param>
+    /// <returns>False if another window came to the front, so the text was not (completely) inserted.</returns>
+    public static async Task<bool> InsertAsync(string text, InsertSettings settings, IntPtr? target)
     {
         await WaitForModifiersReleasedAsync(TimeSpan.FromSeconds(3));
+        if (!await IsInFrontAsync(target))
+        {
+            Log.Info("Insert skipped: another window is in front");
+            return false;
+        }
 
         var app = ForegroundProcessName();
         var type = settings.Mode switch
@@ -26,44 +37,57 @@ internal static class TextInserter
         };
 
         Log.Info($"Insert {text.Length} chars into '{app ?? "?"}' via {(type ? "typing" : "paste")}");
-        if (type)
+        return type
+            ? await TypeAsync(text, settings.TypedNewline == "enter", target)
+            : await PasteAsync(text, target);
+    }
+
+    /// <summary>Tolerates the short moment without any foreground window while Windows switches focus.</summary>
+    private static async Task<bool> IsInFrontAsync(IntPtr? target)
+    {
+        if (target is null)
         {
-            await TypeAsync(text, settings.TypedNewline == "enter");
+            return true;
         }
-        else
+
+        for (var i = 0; i < 10; i++)
         {
-            await PasteAsync(text);
+            if (CurrentWindow() is { } current)
+            {
+                return current == target;
+            }
+
+            await Task.Delay(30);
         }
+
+        return false;
     }
 
     /// <summary>
-    /// Captures the currently selected text in the foreground window via Ctrl+C while preserving
-    /// any previous text on the clipboard. Returns null if nothing is selected.
+    /// Captures the currently selected text in the foreground window via Ctrl+C and puts back what was
+    /// on the clipboard. Returns null if nothing is selected; the clipboard is not touched then.
     /// </summary>
     public static async Task<string?> CaptureSelectionAsync()
     {
         await WaitForModifiersReleasedAsync(TimeSpan.FromSeconds(3));
 
-        var previous = TryReadText();
-        await TryClearClipboardAsync();
-        await Task.Delay(40);
-
+        var previous = ClipboardSnapshot.Capture();
+        var before = GetClipboardSequenceNumber();
         Send(Key(VkControl, false), Key(VkC, false), Key(VkC, true), Key(VkControl, true));
 
         string? captured = null;
-        for (var i = 0; i < 12; i++)
+        for (var i = 0; i < 20 && string.IsNullOrEmpty(captured); i++)
         {
             await Task.Delay(25);
-            captured = TryReadText();
-            if (!string.IsNullOrEmpty(captured))
+            if (GetClipboardSequenceNumber() != before)
             {
-                break;
+                captured = TryReadText();
             }
         }
 
-        if (previous is not null)
+        if (previous is not null && GetClipboardSequenceNumber() != before)
         {
-            await TrySetTextAsync(previous);
+            await ClipboardSnapshot.TrySetAsync(previous);
         }
 
         return string.IsNullOrWhiteSpace(captured) ? null : captured;
@@ -79,22 +103,6 @@ internal static class TextInserter
         {
             Log.Warn($"Clipboard read failed: {ex.Message}");
             return null;
-        }
-    }
-
-    private static async Task TryClearClipboardAsync()
-    {
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                Clipboard.Clear();
-                return;
-            }
-            catch (ExternalException)
-            {
-                await Task.Delay(30);
-            }
         }
     }
 
@@ -120,58 +128,34 @@ internal static class TextInserter
 
     // ---------------------------------------------------------------- paste
 
-    private static async Task PasteAsync(string text)
+    private static async Task<bool> PasteAsync(string text, IntPtr? target)
     {
-        string? previous = null;
-        try
+        var previous = ClipboardSnapshot.Capture();
+        if (!await ClipboardSnapshot.TrySetAsync(ClipboardSnapshot.ForText(text.Replace("\r\n", "\n").Replace("\n", "\r\n"))))
         {
-            if (Clipboard.ContainsText())
-            {
-                previous = Clipboard.GetText();
-            }
-        }
-        catch (ExternalException ex)
-        {
-            Log.Warn($"Clipboard read failed: {ex.Message}");
-        }
-
-        if (!await TrySetTextAsync(text.Replace("\r\n", "\n").Replace("\n", "\r\n")))
-        {
-            throw new InvalidOperationException("Zwischenablage ist blockiert, Text konnte nicht eingefügt werden.");
+            throw new InvalidOperationException("Die Zwischenablage ist blockiert.");
         }
 
         await Task.Delay(60);
-        Send(Key(VkControl, false), Key(VkV, false), Key(VkV, true), Key(VkControl, true));
-        await Task.Delay(300);
+        var inFront = await IsInFrontAsync(target);
+        if (inFront)
+        {
+            Send(Key(VkControl, false), Key(VkV, false), Key(VkV, true), Key(VkControl, true));
+            await Task.Delay(300);
+        }
 
-        // If the clipboard held non-text (e.g. an image), the transcript stays there as a fallback.
+        // If the clipboard held something that cannot be restored, the transcript stays there as a fallback.
         if (previous is not null)
         {
-            await TrySetTextAsync(previous);
-        }
-    }
-
-    private static async Task<bool> TrySetTextAsync(string value)
-    {
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            try
-            {
-                Clipboard.SetText(value);
-                return true;
-            }
-            catch (ExternalException)
-            {
-                await Task.Delay(50);
-            }
+            await ClipboardSnapshot.TrySetAsync(previous);
         }
 
-        return false;
+        return inFront;
     }
 
     // ---------------------------------------------------------------- typing
 
-    private static async Task TypeAsync(string text, bool plainEnter)
+    private static async Task<bool> TypeAsync(string text, bool plainEnter, IntPtr? target)
     {
         var batch = new List<Input>(64);
         foreach (var c in text.Replace("\r\n", "\n"))
@@ -210,6 +194,11 @@ internal static class TextInserter
             // Small batches with pauses: remote sessions drop keys if flooded.
             if (batch.Count >= 40)
             {
+                if (!await IsInFrontAsync(target))
+                {
+                    return false;
+                }
+
                 Send(batch.ToArray());
                 batch.Clear();
                 await Task.Delay(8);
@@ -218,8 +207,15 @@ internal static class TextInserter
 
         if (batch.Count > 0)
         {
+            if (!await IsInFrontAsync(target))
+            {
+                return false;
+            }
+
             Send(batch.ToArray());
         }
+
+        return true;
     }
 
     // ---------------------------------------------------------------- helpers
@@ -314,6 +310,9 @@ internal static class TextInserter
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetClipboardSequenceNumber();
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);

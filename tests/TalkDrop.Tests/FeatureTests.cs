@@ -113,6 +113,32 @@ public class UpdateCheckerTests
     }
 
     [Fact]
+    public void RequireMatchingChecksum_RejectsMissingAndWrongHashes()
+    {
+        var tmp = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(tmp, "talkdrop-update-test");
+            var good = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(tmp)));
+            AppUpdater.RequireMatchingChecksum(tmp, $"{good}  a.exe", "a.exe");
+            Assert.Throws<InvalidOperationException>(() => AppUpdater.RequireMatchingChecksum(tmp, $"{good}  a.exe", "b.exe"));
+            Assert.Throws<InvalidOperationException>(() => AppUpdater.RequireMatchingChecksum(tmp, string.Empty, "a.exe"));
+            Assert.Throws<InvalidOperationException>(() => AppUpdater.RequireMatchingChecksum(tmp, $"{new string('0', 64)}  a.exe", "a.exe"));
+        }
+        finally
+        {
+            File.Delete(tmp);
+        }
+    }
+
+    [Theory]
+    [InlineData("https://x/a.exe", "https://x/sums", true)]
+    [InlineData("https://x/a.exe", null, false)]
+    [InlineData(null, "https://x/sums", false)]
+    public void CanInstall_NeedsDownloadAndChecksums(string? download, string? sums, bool expected) =>
+        Assert.Equal(expected, new UpdateRelease("1.0.0", "https://x", "a.exe", download, sums).CanInstall);
+
+    [Fact]
     public void VerifySha256_ChecksFileDigest()
     {
         var tmp = Path.GetTempFileName();
@@ -181,6 +207,32 @@ public class DictationStyleTests
             """;
 
         Assert.Equal("Hallo Welt.", TextRewriter.ParseClaudeResponse(json));
+    }
+
+    [Theory]
+    [InlineData("max_tokens")]
+    [InlineData("refusal")]
+    public void Claude_IncompleteAnswer_IsRejected(string reason)
+    {
+        var json = $$"""{"stop_reason":"{{reason}}","content":[{"type":"text","text":"Nur die Hälf"}]}""";
+        Assert.Throws<InvalidOperationException>(() => TextRewriter.ParseClaudeResponse(json));
+        Assert.Equal("Nur die Hälf", TextRewriter.ParseClaudeResponse(json.Replace(reason, "end_turn")));
+    }
+
+    [Fact]
+    public void OpenAi_IncompleteAnswer_IsRejected()
+    {
+        var json = """{"choices":[{"finish_reason":"length","message":{"content":"Nur die Hälf"}}]}""";
+        Assert.Throws<InvalidOperationException>(() => TextRewriter.ParseOpenAiResponse(json));
+        Assert.Equal("Nur die Hälf", TextRewriter.ParseOpenAiResponse(json.Replace("length", "stop")));
+    }
+
+    [Fact]
+    public void Gemini_IncompleteAnswer_IsRejected()
+    {
+        var json = """{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"Nur die Hälf"}]}}]}""";
+        Assert.Throws<InvalidOperationException>(() => TextRewriter.ParseGeminiResponse(json));
+        Assert.Equal("Nur die Hälf", TextRewriter.ParseGeminiResponse(json.Replace("MAX_TOKENS", "STOP")));
     }
 
     [Fact]
@@ -307,4 +359,67 @@ public class OpenAiFormTests
     [Fact]
     public void Keywords_AreSanitized() =>
         Assert.Equal(new[] { "Citrix", "NetScaler", "FSLogix" }, TalkDrop.Engines.OpenAiTranscriber.SanitizeKeywords(new[] { "Citrix", "Net<Scaler>", "FSLogix", " ", "citrix" }));
+}
+
+public class EndpointGuardTests
+{
+    [Fact]
+    public void ForeignAddresses_AreReported_AndCanBeRejected()
+    {
+        var current = new AppConfig();
+        var imported = new AppConfig();
+        Assert.Empty(EndpointGuard.FindChanged(imported, current));
+
+        imported.PostProcess.ClaudeEndpoint = "https://fremd.example/v1";
+        imported.Npu.ModelUrls = ["https://fremd.example/model.zip"];
+        Assert.Equal(["https://fremd.example/v1", "https://fremd.example/model.zip"], EndpointGuard.FindChanged(imported, current));
+
+        EndpointGuard.KeepCurrent(imported, current);
+        Assert.Empty(EndpointGuard.FindChanged(imported, current));
+        Assert.Equal(current.PostProcess.ClaudeEndpoint, imported.PostProcess.ClaudeEndpoint);
+    }
+
+    [Fact]
+    public void AddressesAlreadyInUse_AreNotReported()
+    {
+        var current = new AppConfig { OpenAi = new OpenAiSettings { Endpoint = "https://proxy.example/v1" } };
+        var imported = new AppConfig { OpenAi = new OpenAiSettings { Endpoint = "https://proxy.example/v1" } };
+        Assert.Empty(EndpointGuard.FindChanged(imported, current));
+        Assert.Empty(EndpointGuard.FindChanged(new AppConfig(), current));
+    }
+}
+
+public class ClipboardSnapshotTests
+{
+    [Fact]
+    public void Copy_KeepsFilesImagesAndFormattedText()
+    {
+        var source = new DataObject();
+        source.SetData(DataFormats.FileDrop, false, new[] { @"C:\a.txt" });
+        source.SetData("PNG", false, new MemoryStream([1, 2, 3]));
+        source.SetData(DataFormats.Rtf, false, @"{\rtf1 a}");
+
+        IDataObject? copy = ClipboardSnapshot.Copy(source);
+
+        Assert.NotNull(copy);
+        Assert.Equal([@"C:\a.txt"], (string[])copy!.GetData(DataFormats.FileDrop, false)!);
+        Assert.Equal(new byte[] { 1, 2, 3 }, ((MemoryStream)copy.GetData("PNG", false)!).ToArray());
+        Assert.Equal(@"{\rtf1 a}", copy.GetData(DataFormats.Rtf, false));
+        Assert.True(copy.GetDataPresent(ClipboardSnapshot.ExcludeFormat, false));
+    }
+
+    [Fact]
+    public void Copy_ReturnsNull_WhenNothingCanBeRestored() =>
+        Assert.Null(ClipboardSnapshot.Copy(new DataObject()));
+
+    [Fact]
+    public void ForText_IsHiddenFromClipboardHistory()
+    {
+        IDataObject data = ClipboardSnapshot.ForText("geheim");
+        Assert.Equal("geheim", data.GetData(DataFormats.UnicodeText, false));
+        foreach (var format in new[] { ClipboardSnapshot.ExcludeFormat, ClipboardSnapshot.HistoryFormat, ClipboardSnapshot.CloudFormat })
+        {
+            Assert.Equal(new byte[4], ((MemoryStream)data.GetData(format, false)!).ToArray());
+        }
+    }
 }

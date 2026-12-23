@@ -10,7 +10,11 @@ internal sealed record UpdateRelease(
     string Url,
     string AssetName,
     string? DownloadUrl,
-    string? ChecksumsUrl);
+    string? ChecksumsUrl)
+{
+    /// <summary>Without checksums the download cannot be verified, so it is only offered in the browser.</summary>
+    public bool CanInstall => DownloadUrl is not null && ChecksumsUrl is not null;
+}
 
 /// <summary>Looks for a newer GitHub release (no data is sent except the request itself).</summary>
 internal static class UpdateChecker

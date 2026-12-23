@@ -489,7 +489,7 @@ internal sealed class MainWindow : Form
 
     private Control BuildNpu()
     {
-        var root = PageRoot("NPU (Snapdragon)", "Whisper läuft lokal auf der Hexagon-NPU. Keine Cloud, kein Datenabfluss.");
+        var root = PageRoot("NPU (Snapdragon)", "Whisper läuft lokal auf der Hexagon-NPU. Keine Cloud, kein Datenabfluss. Die Modelle sind für den Snapdragon X2 Elite gebaut.");
 
         var status = new Card("Modell", null, CardWidth);
         _npuVariant.Width = 300;
@@ -834,6 +834,26 @@ internal sealed class MainWindow : Form
         try
         {
             var imported = ConfigStore.ImportFrom(dlg.FileName);
+            imported.KeepAudio = _app.Config.KeepAudio; // debug switch, never comes from a file
+            var addresses = EndpointGuard.FindChanged(imported, _app.Config);
+            if (addresses.Count > 0)
+            {
+                var answer = MessageBox.Show(this,
+                    "Diese Datei ändert Server-Adressen:\n\n" + string.Join("\n", addresses) +
+                    "\n\nDeine Diktate und API-Keys würden dorthin geschickt. Nur übernehmen, wenn du diese Adressen kennst." +
+                    "\n\nJa = Adressen übernehmen\nNein = importieren, aber bisherige Adressen behalten",
+                    "TalkDrop: Fremde Server-Adressen", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                if (answer == DialogResult.Cancel)
+                {
+                    return;
+                }
+
+                if (answer != DialogResult.Yes)
+                {
+                    EndpointGuard.KeepCurrent(imported, _app.Config);
+                }
+            }
+
             _app.ReplaceConfig(imported);
             if (!IsDisposed)
             {

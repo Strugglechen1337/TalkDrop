@@ -75,6 +75,11 @@ internal static class AppUpdater
             throw new InvalidOperationException($"Kein direkter Download für {release.AssetName} im Release {release.Version} gefunden.");
         }
 
+        if (string.IsNullOrWhiteSpace(release.ChecksumsUrl))
+        {
+            throw new InvalidOperationException($"Release {release.Version} enthält keine Prüfsummen – Update abgebrochen.");
+        }
+
         var currentExe = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(currentExe)
             || !currentExe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
@@ -123,16 +128,9 @@ internal static class AppUpdater
                 throw new InvalidOperationException("Heruntergeladene Datei ist keine gültige Windows-EXE.");
             }
 
-            if (!string.IsNullOrWhiteSpace(release.ChecksumsUrl))
-            {
-                progress?.Report("Prüft SHA-256-Prüfsumme …");
-                var sums = await Http.Shared.GetStringAsync(release.ChecksumsUrl, ct).ConfigureAwait(false);
-                var expected = UpdateChecker.ParseExpectedSha256(sums, release.AssetName);
-                if (expected is not null && !VerifySha256(stagedPath, expected))
-                {
-                    throw new InvalidOperationException("SHA-256-Prüfsumme stimmt nicht überein – Update abgebrochen.");
-                }
-            }
+            progress?.Report("Prüft SHA-256-Prüfsumme …");
+            var sums = await Http.Shared.GetStringAsync(release.ChecksumsUrl, ct).ConfigureAwait(false);
+            RequireMatchingChecksum(stagedPath, sums, release.AssetName);
 
             Log.Info($"Downloaded and verified update {release.Version} -> {stagedPath}");
             return stagedPath;
@@ -185,6 +183,17 @@ internal static class AppUpdater
             Arguments = $"{UpdatedArg} {Environment.ProcessId}",
             UseShellExecute = false,
         });
+    }
+
+    /// <summary>Throws unless the checksum file lists the asset and the hash matches.</summary>
+    internal static void RequireMatchingChecksum(string filePath, string sha256Sums, string assetName)
+    {
+        var expected = UpdateChecker.ParseExpectedSha256(sha256Sums, assetName)
+            ?? throw new InvalidOperationException($"Keine Prüfsumme für {assetName} gefunden – Update abgebrochen.");
+        if (!VerifySha256(filePath, expected))
+        {
+            throw new InvalidOperationException("SHA-256-Prüfsumme stimmt nicht überein – Update abgebrochen.");
+        }
     }
 
     internal static bool VerifySha256(string filePath, string expectedHex)

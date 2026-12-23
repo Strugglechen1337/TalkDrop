@@ -17,11 +17,12 @@ namespace TalkDrop.App;
 
 /// <summary>
 /// The running app: tray icon, global hotkeys, recorder, hands-free mode and the transcription pipeline
-/// (record → trim silence → engine → clean → paste). Implements <see cref="IAppController"/> for the main window.
+/// (record → trim silence → engine → clean → history → paste). Implements <see cref="IAppController"/> for the main window.
 /// </summary>
 internal sealed class TrayApplicationContext : ApplicationContext, IAppController
 {
     private static readonly TimeSpan MinDuration = TimeSpan.FromMilliseconds(300);
+    private const int MaxFailedRecordings = 10;
     private static readonly string[] EngineOrder = [EngineIds.Npu, EngineIds.OpenAi, EngineIds.Gemini];
 
     private readonly NotifyIcon _tray;
@@ -35,6 +36,9 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     private readonly List<HistoryEntry> _history = new();
     private readonly List<string> _hotkeyErrors = new();
 
+    /// <summary>Recordings whose transcription failed. Kept in memory only, until they are sent again.</summary>
+    private readonly List<short[]> _failed = new();
+
     private readonly ToolStripMenuItem _statusItem = new() { Enabled = false };
     private readonly ToolStripMenuItem _dictateItem = new("Diktat starten");
     private readonly ToolStripMenuItem _openItem = new("Offener Modus");
@@ -42,6 +46,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     private readonly ToolStripMenuItem _styleMenu = new("Stil");
     private readonly ToolStripMenuItem _historyMenu = new("Verlauf");
     private readonly ToolStripMenuItem _downloadItem = new("NPU-Modell herunterladen");
+    private readonly ToolStripMenuItem _retryItem = new("Aufnahme erneut senden") { Visible = false };
     private readonly ToolStripMenuItem _updateItem = new("Update installieren …") { Visible = false };
 
     private CancellationTokenSource _cts = new();
@@ -59,6 +64,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     private bool _downloading;
     private bool _previewRunning;
     private bool _rewriting;
+    private bool _retrying;
+    private string? _lastText;
     private SileroVad? _vad;
 
     public TrayApplicationContext(AppConfig config, bool firstRun)
@@ -84,6 +91,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         _dictateItem.Click += (_, _) => ToggleDictation();
         _openItem.Click += (_, _) => ToggleOpenMode();
         _downloadItem.Click += async (_, _) => await DownloadNpuModelAsync();
+        _retryItem.Click += async (_, _) => await RetryFailedAsync();
         _updateItem.Click += async (_, _) => await InstallUpdateAsync();
 
         var menu = new ContextMenuStrip { Font = Theme.Body };
@@ -92,6 +100,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         menu.Items.Add("TalkDrop öffnen", null, (_, _) => ShowMainWindow());
         menu.Items.Add(_dictateItem);
         menu.Items.Add(_openItem);
+        menu.Items.Add(_retryItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_engineMenu);
         menu.Items.Add(_styleMenu);
@@ -118,7 +127,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         _maxTimer.Tick += (_, _) =>
         {
             Log.Warn("Max recording length reached");
-            StopAndTranscribe();
+            StopAndTranscribe(TextInserter.CurrentWindow());
         };
         _openTimer.Tick += (_, _) => OpenModeTick();
         _previewTimer.Tick += (_, _) => PreviewTick();
@@ -158,7 +167,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
     public string? UpdateUrl { get; private set; }
 
-    public bool UpdateAvailable => _pendingUpdate?.DownloadUrl is not null;
+    public bool UpdateAvailable => _pendingUpdate is { CanInstall: true };
 
     public bool UpdateBusy => _updateBusy;
 
@@ -199,7 +208,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
         if (_recorder.IsRecording)
         {
-            StopAndTranscribe();
+            // Started from the tray menu or main window: the user still has to click into the target.
+            StopAndTranscribe(target: null);
         }
         else
         {
@@ -207,11 +217,14 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         }
     }
 
-    public void ToggleOpenMode()
+    // Called from the tray menu or main window, which are not where the text belongs: no window check.
+    public void ToggleOpenMode() => ToggleOpenMode(target: null);
+
+    private void ToggleOpenMode(IntPtr? target)
     {
         if (_openMode)
         {
-            StopOpenMode(flush: true);
+            StopOpenMode(flush: true, target);
         }
         else
         {
@@ -346,6 +359,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     public void ClearHistory()
     {
         _history.Clear();
+        _lastText = null;
+        _failed.Clear();
         UpdateState();
     }
 
@@ -370,11 +385,11 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             case HotkeyAction.Dictate:
                 if (_openMode)
                 {
-                    StopOpenMode(flush: true);
+                    StopOpenMode(flush: true, TextInserter.CurrentWindow());
                 }
                 else if (Config.Mode == RecordingModes.Toggle && _recorder.IsRecording)
                 {
-                    StopAndTranscribe();
+                    StopAndTranscribe(TextInserter.CurrentWindow());
                 }
                 else
                 {
@@ -383,15 +398,15 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
                 break;
             case HotkeyAction.OpenMode:
-                ToggleOpenMode();
+                ToggleOpenMode(TextInserter.CurrentWindow());
                 break;
             case HotkeyAction.Cancel:
                 CancelAll();
                 break;
             case HotkeyAction.PasteLast:
-                if (_history.Count > 0)
+                if (_lastText is { } last)
                 {
-                    _ = InsertSafeAsync(_history[0].Text);
+                    _ = InsertSafeAsync(last, TextInserter.CurrentWindow());
                 }
 
                 break;
@@ -419,7 +434,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
     {
         if (Config.Mode == RecordingModes.PushToTalk && _recorder.IsRecording && !_openMode)
         {
-            StopAndTranscribe();
+            StopAndTranscribe(TextInserter.CurrentWindow());
         }
     }
 
@@ -466,7 +481,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         }
     }
 
-    private void StopAndTranscribe()
+    private void StopAndTranscribe(IntPtr? target)
     {
         if (!_recorder.IsRecording || _openMode)
         {
@@ -498,7 +513,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         }
 
         var pcm = SpeechDetector.ToShorts(recording.Wav.AsSpan(44));
-        _ = TranscribeAndInsertAsync(pcm, fromOpenMode: false);
+        _ = TranscribeAndInsertAsync(pcm, fromOpenMode: false, target);
     }
 
     private void CancelAll()
@@ -560,7 +575,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         }
     }
 
-    private void StopOpenMode(bool flush)
+    private void StopOpenMode(bool flush, IntPtr? target = null)
     {
         if (!_openMode)
         {
@@ -576,12 +591,12 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             {
                 foreach (var segment in _segmenter.Feed(SpeechDetector.ToShorts(rest.Wav.AsSpan(44))))
                 {
-                    _ = TranscribeAndInsertAsync(segment, fromOpenMode: true);
+                    _ = TranscribeAndInsertAsync(segment, fromOpenMode: true, target);
                 }
 
                 if (_segmenter.Flush() is { } last)
                 {
-                    _ = TranscribeAndInsertAsync(last, fromOpenMode: true);
+                    _ = TranscribeAndInsertAsync(last, fromOpenMode: true, target);
                 }
             }
         }
@@ -609,7 +624,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         {
             foreach (var segment in _segmenter.Feed(SpeechDetector.ToShorts(pcm)))
             {
-                _ = TranscribeAndInsertAsync(segment, fromOpenMode: true);
+                _ = TranscribeAndInsertAsync(segment, fromOpenMode: true, TextInserter.CurrentWindow());
             }
         }
 
@@ -628,14 +643,17 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
     // ================================================================ pipeline
 
-    private async Task TranscribeAndInsertAsync(short[] pcm, bool fromOpenMode)
+    /// <param name="target">Window that had the focus when the user finished speaking; null = no check.</param>
+    /// <param name="insert">False when a failed recording is sent again: the text is only kept, not inserted.</param>
+    /// <returns>The final text, or null if there is none (silence, cancelled, failed).</returns>
+    private async Task<string?> TranscribeAndInsertAsync(short[] pcm, bool fromOpenMode, IntPtr? target, bool insert = true)
     {
         var speech = SpeechDetector.TrimSilence(pcm, Config.SilenceThreshold, out var peak);
         if (speech.Length == 0)
         {
             Log.Info($"No speech detected (peak RMS {peak:F4}, threshold {Config.SilenceThreshold:F4}) - skipped");
             UpdateState();
-            return;
+            return null;
         }
 
         var wav = WavWriter.FromPcm16(SpeechDetector.ToBytes(speech), WaveInRecorder.SampleRate, 1);
@@ -646,13 +664,14 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         }
 
         var token = _cts.Token;
+        string? notice = null;
         try
         {
             await _pipeline.WaitAsync(token);
         }
         catch (OperationCanceledException)
         {
-            return;
+            return null;
         }
 
         _transcribing++;
@@ -680,7 +699,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             Log.Info($"Transcribed {audioSeconds:F1}s via {result.EngineId} in {result.Duration.TotalMilliseconds:F0} ms, {text.Length} chars");
             if (text.Length == 0 || token.IsCancellationRequested)
             {
-                return;
+                return null;
             }
 
             text = VoiceCommands.Apply(text, Config.VoiceCommands.Enabled, Config.VoiceCommands.SpokenPunctuation);
@@ -711,45 +730,53 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
                 if (token.IsCancellationRequested)
                 {
-                    return;
+                    return null;
                 }
             }
 
-            if (fromOpenMode && Config.OpenMode.AddSpace && _openInserted > 0)
-            {
-                text = " " + text;
-            }
-
-            await TextInserter.InsertAsync(text, Config.Insert);
-            if (fromOpenMode)
-            {
-                _openInserted++;
-            }
-
+            // Remember the text before inserting it, so it survives a blocked clipboard or a window switch.
+            var finalText = text.Trim();
             var engineBadge = appliedStyle
                 ? $"{EngineShort(result.EngineId)} · {DictationStyles.Label(Config.PostProcess.Style)}"
                 : EngineShort(result.EngineId);
-            var original = appliedStyle && !string.Equals(rawText.Trim(), text.Trim(), StringComparison.Ordinal)
+            var original = appliedStyle && !string.Equals(rawText.Trim(), finalText, StringComparison.Ordinal)
                 ? rawText.Trim()
                 : null;
-            AddHistory(new HistoryEntry(DateTime.Now, text.Trim(), engineBadge, audioSeconds, result.Duration.TotalSeconds, original));
+            AddHistory(new HistoryEntry(DateTime.Now, finalText, engineBadge, audioSeconds, result.Duration.TotalSeconds, original));
+
+            if (insert)
+            {
+                var addSpace = fromOpenMode && Config.OpenMode.AddSpace && _openInserted > 0;
+                notice = await TryInsertAsync(addSpace ? " " + text : text, target);
+                if (fromOpenMode && notice is null)
+                {
+                    _openInserted++;
+                }
+            }
 
             if (!fromOpenMode)
             {
                 MaybeResetStyleToDefault();
             }
+
+            return finalText;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             Log.Info("Transcription cancelled");
+            return null;
         }
         catch (OperationCanceledException)
         {
-            ShowError("Zeitüberschreitung", new TimeoutException("Die Engine hat nicht innerhalb von 90 s geantwortet."));
+            KeepFailed(pcm);
+            ShowError("Zeitüberschreitung", new TimeoutException("Die Engine hat nicht innerhalb von 90 s geantwortet."), RetryHint);
+            return null;
         }
         catch (Exception ex)
         {
-            ShowError("Transkription fehlgeschlagen", ex);
+            KeepFailed(pcm);
+            ShowError("Transkription fehlgeschlagen", ex, RetryHint);
+            return null;
         }
         finally
         {
@@ -762,18 +789,107 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             }
 
             UpdateState();
+            if (notice is not null)
+            {
+                ShowNotice(notice);
+            }
         }
     }
 
-    private async Task InsertSafeAsync(string text)
+    private const string RetryHint = "Die Aufnahme ist noch da: Rechtsklick auf das Tray-Symbol → „Aufnahme erneut senden“.";
+
+    private void KeepFailed(short[] pcm)
+    {
+        _failed.Add(pcm);
+        if (_failed.Count > MaxFailedRecordings)
+        {
+            _failed.RemoveAt(0);
+        }
+    }
+
+    /// <summary>
+    /// Sends failed recordings again with the current engine. The menu click took the focus away from the
+    /// target window, so the text is not inserted but made available for "paste last text".
+    /// </summary>
+    private async Task RetryFailedAsync()
+    {
+        if (_retrying || _failed.Count == 0)
+        {
+            return;
+        }
+
+        _retrying = true;
+        var token = _cts.Token;
+        var pending = _failed.ToArray();
+        _failed.Clear();
+        var texts = new List<string>();
+        try
+        {
+            for (var i = 0; i < pending.Length; i++)
+            {
+                if (await TranscribeAndInsertAsync(pending[i], fromOpenMode: false, target: null, insert: false) is { } text)
+                {
+                    texts.Add(text);
+                }
+                else if (token.IsCancellationRequested)
+                {
+                    _failed.AddRange(pending[i..]);
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            _retrying = false;
+            UpdateState();
+        }
+
+        if (texts.Count > 0)
+        {
+            _lastText = string.Join(" ", texts);
+            ShowNotice("Text ist da · " + PasteHint());
+        }
+    }
+
+    private string PasteHint() =>
+        HotkeyDefinition.TryParse(Config.Hotkeys.PasteLast, out var hotkey, out _)
+            ? hotkey.ToDisplayString() + " fügt ein"
+            : "steht im Verlauf";
+
+    /// <summary>Inserts text that is already remembered. Returns null on success, otherwise what to tell the user.</summary>
+    private async Task<string?> TryInsertAsync(string text, IntPtr? target)
     {
         try
         {
-            await TextInserter.InsertAsync(text, Config.Insert);
+            return await TextInserter.InsertAsync(text, Config.Insert, target)
+                ? null
+                : "Fenster gewechselt · " + PasteHint();
         }
         catch (Exception ex)
         {
-            ShowError("Einfügen fehlgeschlagen", ex);
+            Log.Error("Insert failed", ex);
+            return "Einfügen fehlgeschlagen · " + PasteHint();
+        }
+    }
+
+    private async Task InsertSafeAsync(string text, IntPtr? target)
+    {
+        if (await TryInsertAsync(text, target) is { } notice)
+        {
+            ShowNotice(notice);
+        }
+    }
+
+    /// <summary>Toast in the overlay, or a tray balloon while the overlay shows a running recording.</summary>
+    private void ShowNotice(string text)
+    {
+        if (State is AppState.Idle or AppState.Error)
+        {
+            _overlay.ShowToast(text, Color.FromArgb(251, 191, 36), durationMs: 4000);
+        }
+        else
+        {
+            _tray.ShowBalloonTip(4000, "TalkDrop", text, ToolTipIcon.Info);
         }
     }
 
@@ -920,7 +1036,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             UpdateInfo = $"Version {u.Version} ist verfügbar (du hast {MainWindow.AppVersion}).";
             UpdateUrl = u.Url;
             _updateItem.Text = $"Update auf v{u.Version} installieren …";
-            _updateItem.Visible = u.DownloadUrl is not null;
+            _updateItem.Visible = u.CanInstall;
             _tray.ShowBalloonTip(5000, "TalkDrop-Update", UpdateInfo + " Klick zum Aktualisieren.", ToolTipIcon.Info);
             Changed?.Invoke();
         }
@@ -1047,6 +1163,8 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             : $"{hotkey} ({mode}) · {engine} · {DictationStyles.Label(Config.PostProcess.Style)}";
         _dictateItem.Text = _recorder.IsRecording && !_openMode ? "Diktat stoppen" : "Diktat starten";
         _openItem.Checked = _openMode;
+        _retryItem.Visible = _failed.Count > 0;
+        _retryItem.Text = _failed.Count > 1 ? $"{_failed.Count} Aufnahmen erneut senden" : "Aufnahme erneut senden";
         foreach (ToolStripMenuItem item in _styleMenu.DropDownItems)
         {
             item.Checked = (string?)item.Tag == Config.PostProcess.Style;
@@ -1065,12 +1183,14 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         Changed?.Invoke();
     }
 
-    private void ShowError(string title, Exception ex)
+    private void ShowError(string title, Exception ex, string? hint = null)
     {
         Log.Error(title, ex);
         _lastError = $"{title}: {ex.Message}";
         _errorUntil = DateTime.Now.AddSeconds(5);
-        _tray.ShowBalloonTip(6000, $"TalkDrop: {title}", ex.Message, ToolTipIcon.Error);
+        // Windows cuts balloon texts at 255 characters, so a long API message must not push out the hint.
+        var message = hint is not null && ex.Message.Length > 130 ? ex.Message[..130] + " …" : ex.Message;
+        _tray.ShowBalloonTip(6000, $"TalkDrop: {title}", hint is null ? message : $"{message}\n{hint}", ToolTipIcon.Error);
         UpdateState();
 
         var timer = new System.Windows.Forms.Timer { Interval = 5200 };
@@ -1121,6 +1241,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             return;
         }
 
+        var target = TextInserter.CurrentWindow();
         string? selected;
         try
         {
@@ -1156,10 +1277,12 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
         _hotkeys.SetCancelActive(true);
         UpdateState();
         var sw = Stopwatch.StartNew();
+        var token = _cts.Token;
+        string? notice = null;
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(45));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(90));
             var rewritten = await TextRewriter.RewriteAsync(selected, rewriteSettings, Secrets, timeout.Token, Config.Vocabulary);
             if (string.IsNullOrWhiteSpace(rewritten) || timeout.IsCancellationRequested)
             {
@@ -1167,13 +1290,17 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             }
 
             Log.Info($"Rewrote selection ({selected.Length} -> {rewritten.Length} chars) as {style} in {sw.ElapsedMilliseconds} ms");
-            await InsertSafeAsync(rewritten);
             AddHistory(new HistoryEntry(DateTime.Now, rewritten, $"Auswahl · {DictationStyles.Label(style)}", 0, sw.Elapsed.TotalSeconds));
+            notice = await TryInsertAsync(rewritten, target);
             MaybeResetStyleToDefault();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            Log.Info("Selection rewrite cancelled");
         }
         catch (OperationCanceledException)
         {
-            Log.Info("Selection rewrite cancelled");
+            ShowError("Zeitüberschreitung", new TimeoutException("Keine Antwort innerhalb von 90 s. Dein Text ist unverändert."));
         }
         catch (Exception ex)
         {
@@ -1184,6 +1311,10 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
             _rewriting = false;
             _hotkeys.SetCancelActive(_recorder.IsRecording || _transcribing > 0);
             UpdateState();
+            if (notice is not null)
+            {
+                ShowNotice(notice);
+            }
         }
     }
 
@@ -1236,6 +1367,7 @@ internal sealed class TrayApplicationContext : ApplicationContext, IAppControlle
 
     private void AddHistory(HistoryEntry entry)
     {
+        _lastText = entry.Text;
         if (Config.Ui.HistorySize <= 0)
         {
             return;
