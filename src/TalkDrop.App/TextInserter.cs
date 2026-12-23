@@ -106,17 +106,19 @@ internal static class TextInserter
         }
     }
 
-    public static string? ForegroundProcessName()
+    public static string? ForegroundProcessName() => ProcessName(GetForegroundWindow());
+
+    /// <summary>Program a window belongs to (without .exe), or null.</summary>
+    public static string? ProcessName(IntPtr window)
     {
         try
         {
-            var hwnd = GetForegroundWindow();
-            if (hwnd == IntPtr.Zero)
+            if (window == IntPtr.Zero)
             {
                 return null;
             }
 
-            GetWindowThreadProcessId(hwnd, out var pid);
+            GetWindowThreadProcessId(window, out var pid);
             using var process = Process.GetProcessById((int)pid);
             return process.ProcessName;
         }

@@ -80,12 +80,17 @@ public sealed class GeminiTranscriber : ITranscriber
         return new TranscriptionResult(ExtractText(body), sw.Elapsed, Id);
     }
 
-    private static string ExtractText(string body)
+    internal static string ExtractText(string body)
     {
         using var doc = JsonDocument.Parse(body);
         if (!doc.RootElement.TryGetProperty("candidates", out var candidates) || candidates.GetArrayLength() == 0)
         {
             return string.Empty;
+        }
+
+        if (candidates[0].TryGetProperty("finishReason", out var reason) && reason.GetString() is { } r && r != "STOP")
+        {
+            throw new TranscriptionException($"Gemini hat die Aufnahme nicht vollständig erkannt ({r}).");
         }
 
         var sb = new StringBuilder();

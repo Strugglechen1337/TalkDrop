@@ -22,18 +22,20 @@ Die Spracherkennung (OpenAI Whisper) läuft **lokal auf der NPU** von Laptops mi
 ## Highlights
 
 - 🎙 **Push-to-Talk oder Toggle** – global per Hotkey, in jeder Anwendung, mit Live-Vorschau im Overlay
-- 👂 **Offener Modus** – einmal drücken, TalkDrop hört zu und fügt nach jeder Sprechpause den Satz ein
+- 👂 **Offener Modus** – einmal drücken, TalkDrop hört zu und fügt nach jeder Sprechpause den Satz ein; bei Anrufen (Teams, Zoom, Webex) pausiert er von selbst
+- 🎵 **Audiodateien** – Sprachmemos, Mitschnitte und Videos (MP3, M4A, WAV, WMA, MP4) in Text umwandeln
 - ⚡ **Whisper auf der Snapdragon-NPU** (X2 Elite) – lokal, schnell, kein Audio verlässt das Gerät
 - ☁ **OpenAI & Gemini** als Alternative – eigene API-Keys, verschlüsselt mit Windows-DPAPI
 - ✍ **Diktat-Stile & Auswahl umformulieren** – per Hotkey (`Strg + Alt + M`, mit kurzem Overlay-Aufleuchten), Tray-Menü oder Startseite zwischen Normal, Korrigiert, Ticket-Eintrag, E-Mail, Stichpunkten oder eigenem Prompt wechseln (OpenAI, Gemini oder **Claude**) – und mit `Strg + Alt + R` beliebigen markierten Text direkt umformulieren
-- 🗣 **Sprachbefehle** – „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“
+- 🎯 **Stil je Programm** – z. B. in Outlook automatisch als E-Mail
+- 🗣 **Sprachbefehle, Ersetzungen & Textbausteine** – „neue Zeile“, „Netz Skaler“ → „NetScaler“, „Baustein Gruß“ → ganzer Absatz
 - 🖥 **Citrix & RDP** – tippt den Text automatisch Zeichen für Zeichen, wenn die Zwischenablage-Umleitung gesperrt ist
 - ⌨ **Alles per Hotkey** – Diktat, offener Modus, Abbrechen, letzten Text einfügen, Auswahl umformulieren, Engine und Stil wechseln, Fenster öffnen
 - 🧳 **Einzelne `.exe`, ohne Admin-Rechte** – kein Entpacken, keine Installation, läuft auf verwalteten Firmen-Laptops, inkl. eingebautem **SHA-256-Selbst-Updater**
 - 🧹 **Kein Phantom-Text** – Silero-VAD und Stille-Erkennung, typische Whisper-Halluzinationen werden gefiltert
 - 🌓 **Themes (Hell, Dunkel, Cyberpunk, Matrix, Synthwave)** mit Neon-Glow-Overlay, Mikrofonauswahl mit Pegeltest, eingebauter **Selbst-Updater mit SHA-256-Prüfung** (ohne Admin-Rechte)
 - 🔒 **Datenschutz** – Audio nur im Arbeitsspeicher, Verlauf nie auf der Platte, Diktate nicht im Windows-Zwischenablageverlauf
-- 🛟 **Nichts geht verloren** – schlägt die Erkennung fehl, lässt sich die Aufnahme über das Tray-Menü erneut senden; wechselst du das Fenster, bleibt der Text im Verlauf
+- 🛟 **Nichts geht verloren** – schlägt die Erkennung fehl, lässt sich die Aufnahme auf der Übersicht oder im Tray-Menü erneut senden; wechselst du das Fenster, bleibt der Text im Verlauf
 
 ## Screenshots
 
@@ -111,6 +113,14 @@ Ein **Stil** formt das Diktat nach der Erkennung per Sprachmodell um (OpenAI `gp
 | Eigener Prompt | frei definierbar |
 
 **Sprachbefehle** funktionieren immer lokal: „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“ – optional auch gesprochene Satzzeichen („Komma“, „Fragezeichen“).
+
+**Stil je Programm** (Seite „Stile & Befehle“): eine Zeile pro Programm, z. B. `outlook = E-Mail`. Wechselst du den Stil von Hand, gilt deine Wahl für das nächste Diktat.
+
+**Ersetzungen & Textbausteine:** eine Zeile pro Eintrag, `gesprochen = geschrieben`, mit `\n` für eine neue Zeile. Groß-/Kleinschreibung und Bindestriche spielen keine Rolle, die Ersetzung passiert lokal und in allen Engines.
+
+## Audiodateien
+
+Unter **Audiodatei** eine Datei auswählen – TalkDrop teilt sie an Sprechpausen und zeigt den Text zum Kopieren oder Speichern an (bis 4 Stunden). Mit der NPU bleibt die Datei auf dem Gerät, mit OpenAI oder Gemini wird der Ton dorthin hochgeladen. Diktieren geht währenddessen weiter, wartet aber auf den gerade laufenden Abschnitt.
 
 ## Einfügen in Citrix, RDP & Co.
 

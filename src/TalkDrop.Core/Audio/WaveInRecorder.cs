@@ -20,6 +20,7 @@ public sealed class WaveInRecorder : IDisposable
     private readonly int _headerSize = Marshal.SizeOf<WaveHdr>();
 
     private IntPtr _handle;
+    private int _next; // oldest buffer still with the driver; they come back in the order they were queued
     private Thread? _pollThread;
     private volatile bool _running;
     private readonly object _pcmLock = new();
@@ -73,12 +74,13 @@ public sealed class WaveInRecorder : IDisposable
         return (uint)index;
     }
 
-    /// <summary>Copy of everything recorded so far without consuming it (live preview).</summary>
-    public byte[] PeekPcm()
+    /// <summary>Copy of the last <paramref name="maxSeconds"/> of the recording without consuming it (live preview).</summary>
+    public byte[] PeekPcm(int maxSeconds = int.MaxValue)
     {
         lock (_pcmLock)
         {
-            return _pcm.ToArray();
+            var length = (int)Math.Min(_pcm.Length, (long)maxSeconds * SampleRate * Channels * 2);
+            return _pcm.GetBuffer().AsSpan((int)_pcm.Length - length, length).ToArray();
         }
     }
 
@@ -121,19 +123,31 @@ public sealed class WaveInRecorder : IDisposable
             }
 
             _level = 0f;
-            var bufferBytes = SampleRate * Channels * 2 * BufferMilliseconds / 1000;
-            for (var i = 0; i < BufferCount; i++)
+            _next = 0;
+            try
             {
-                _buffers[i] = Marshal.AllocHGlobal(bufferBytes);
-                _headers[i] = Marshal.AllocHGlobal(_headerSize);
-                var header = new WaveHdr { lpData = _buffers[i], dwBufferLength = (uint)bufferBytes };
-                Marshal.StructureToPtr(header, _headers[i], false);
-                Check(waveInPrepareHeader(_handle, _headers[i], (uint)_headerSize), "waveInPrepareHeader");
-                Check(waveInAddBuffer(_handle, _headers[i], (uint)_headerSize), "waveInAddBuffer");
+                var bufferBytes = SampleRate * Channels * 2 * BufferMilliseconds / 1000;
+                for (var i = 0; i < BufferCount; i++)
+                {
+                    _buffers[i] = Marshal.AllocHGlobal(bufferBytes);
+                    _headers[i] = Marshal.AllocHGlobal(_headerSize);
+                    var header = new WaveHdr { lpData = _buffers[i], dwBufferLength = (uint)bufferBytes };
+                    Marshal.StructureToPtr(header, _headers[i], false);
+                    Check(waveInPrepareHeader(_handle, _headers[i], (uint)_headerSize), "waveInPrepareHeader");
+                    Check(waveInAddBuffer(_handle, _headers[i], (uint)_headerSize), "waveInAddBuffer");
+                }
+
+                Check(waveInStart(_handle), "waveInStart");
+            }
+            catch
+            {
+                // Give the device back, otherwise every further attempt fails until TalkDrop is restarted.
+                waveInReset(_handle);
+                Release();
+                throw;
             }
 
             _running = true;
-            Check(waveInStart(_handle), "waveInStart");
 
             _pollThread = new Thread(PollLoop) { IsBackground = true, Name = "TalkDrop.Recorder" };
             _pollThread.Start();
@@ -178,21 +192,27 @@ public sealed class WaveInRecorder : IDisposable
         }
     }
 
+    /// <summary>
+    /// Takes over finished buffers, oldest first. Several can be finished at once when the PC is busy;
+    /// reading them by index would mix up the order of the audio.
+    /// </summary>
     private void Drain(bool requeue)
     {
-        for (var i = 0; i < BufferCount; i++)
+        for (var n = 0; n < BufferCount; n++)
         {
-            var ptr = _headers[i];
+            var ptr = _headers[_next];
             if (ptr == IntPtr.Zero)
             {
-                continue;
+                return;
             }
 
             var header = Marshal.PtrToStructure<WaveHdr>(ptr);
             if ((header.dwFlags & WhdrDone) == 0)
             {
-                continue;
+                return;
             }
+
+            _next = (_next + 1) % BufferCount;
 
             if (header.dwBytesRecorded > 0)
             {

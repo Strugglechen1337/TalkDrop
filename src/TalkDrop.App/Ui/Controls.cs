@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using TalkDrop.App.Hotkeys;
+using static TalkDrop.App.Ui.Dpi;
 
 namespace TalkDrop.App.Ui;
 
@@ -22,16 +23,16 @@ internal sealed class ScrollPanel : Panel
     protected override Point ScrollToControl(Control activeControl) => DisplayRectangle.Location;
 }
 
-/// <summary>White rounded card with a heading and a vertical content flow.</summary>
+/// <summary>White rounded card with a heading and a vertical content flow. The width is in real pixels.</summary>
 internal sealed class Card : Panel
 {
     private readonly FlowLayoutPanel _flow;
 
-    public Card(string? heading = null, string? description = null, int width = 640)
+    public Card(int width, string? heading = null, string? description = null)
     {
         BackColor = Theme.Background;
-        Padding = new Padding(20, 16, 20, 16);
-        Margin = new Padding(0, 0, 0, 16);
+        Padding = Pad(20, 16, 20, 16);
+        Margin = Pad(0, 0, 0, 16);
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         MinimumSize = new Size(width, 0);
@@ -45,8 +46,8 @@ internal sealed class Card : Panel
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Theme.Card,
-            Location = new Point(20, 16),
-            MaximumSize = new Size(width - 40, 0),
+            Location = new Point(Px(20), Px(16)),
+            MaximumSize = new Size(width - Px(40), 0),
         };
         Controls.Add(_flow);
 
@@ -57,18 +58,46 @@ internal sealed class Card : Panel
 
         if (description is not null)
         {
-            var label = Theme.MakeLabel(description, Theme.Small, Theme.Muted, width - 48);
-            label.Margin = new Padding(0, 0, 0, 8);
+            var label = Theme.MakeLabel(description, Theme.Small, Theme.Muted, width - Px(48));
+            label.Margin = Pad(0, 0, 0, 8);
             _flow.Controls.Add(label);
         }
     }
 
-    public int ContentWidth => MaximumSize.Width - 40;
+    public int ContentWidth => MaximumSize.Width - Px(40);
 
     public T Add<T>(T control) where T : Control
     {
         _flow.Controls.Add(control);
         return control;
+    }
+
+    /// <summary>
+    /// Hides everything added so far behind a button, for settings hardly anybody needs.
+    /// </summary>
+    public Card Collapse(string title)
+    {
+        var content = _flow.Controls.Cast<Control>().ToArray();
+        var toggle = Theme.Secondary(string.Empty);
+        var open = true;
+        void Toggle()
+        {
+            open = !open;
+            _flow.SuspendLayout();
+            foreach (var control in content)
+            {
+                control.Visible = open;
+            }
+
+            toggle.Text = (open ? "▾  " : "▸  ") + title;
+            _flow.ResumeLayout(performLayout: true);
+        }
+
+        toggle.Click += (_, _) => Toggle();
+        Toggle();
+        _flow.Controls.Add(toggle);
+        _flow.Controls.SetChildIndex(toggle, 0);
+        return this;
     }
 
     /// <summary>A labelled row: caption on the left (fixed width), editor(s) on the right.</summary>
@@ -81,15 +110,18 @@ internal sealed class Card : Panel
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             BackColor = Theme.Card,
-            Margin = new Padding(0, 2, 0, 2),
+            Margin = Pad(0, 2, 0, 2),
         };
         var label = Theme.MakeLabel(caption, Theme.Body, Theme.Text);
         label.AutoSize = false;
-        label.Size = new Size(170, 30);
+        label.Size = Px(170, 30);
         label.TextAlign = ContentAlignment.MiddleLeft;
         row.Controls.Add(label);
+        label.Margin = Padding.Empty;
+        label.Anchor = AnchorStyles.None; // = centred on the row, next to a taller field or button
         foreach (var editor in editors)
         {
+            editor.Anchor = AnchorStyles.None;
             row.Controls.Add(editor);
         }
 
@@ -101,7 +133,7 @@ internal sealed class Card : Panel
     {
         base.OnPaint(e);
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using var path = Theme.RoundedRect(rect, 10);
+        using var path = Theme.RoundedRect(rect, Px(10));
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         using var fill = new SolidBrush(Theme.Card);
         using var pen = new Pen(Theme.Border);
@@ -130,14 +162,14 @@ internal sealed class HotkeyBox : TextBox
     {
         AllowNoModifier = allowNoModifier;
         ReadOnly = true;
-        Width = 240;
+        Width = Px(240);
         Font = Theme.BodyBold;
         BackColor = Theme.Input;
         ForeColor = Theme.Text;
         BorderStyle = BorderStyle.FixedSingle;
         Cursor = Cursors.Hand;
         TextAlign = HorizontalAlignment.Center;
-        Margin = new Padding(0, 4, 8, 4);
+        Margin = Pad(0, 4, 8, 4);
         ShortcutsEnabled = false;
     }
 
@@ -224,6 +256,24 @@ internal sealed class HotkeyBox : TextBox
     private static extern short GetKeyState(int nVirtKey);
 }
 
+/// <summary>Flat button that stays readable when disabled: Windows would draw black text on the dark designs.</summary>
+internal sealed class ThemedButton : Button
+{
+    protected override void OnPaint(PaintEventArgs pevent)
+    {
+        if (Enabled)
+        {
+            base.OnPaint(pevent);
+            return;
+        }
+
+        pevent.Graphics.Clear(Theme.Card);
+        ControlPaint.DrawBorder(pevent.Graphics, ClientRectangle, Theme.Border, ButtonBorderStyle.Solid);
+        TextRenderer.DrawText(pevent.Graphics, Text, Font, ClientRectangle, Theme.Muted,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+    }
+}
+
 /// <summary>Sidebar navigation entry.</summary>
 internal sealed class NavButton : Button
 {
@@ -240,7 +290,7 @@ internal sealed class NavButton : Button
         BackColor = Theme.Sidebar;
         ForeColor = Theme.SidebarText;
         Font = Theme.Body;
-        Height = 42;
+        Height = Px(42);
         Dock = DockStyle.Top;
         Cursor = Cursors.Hand;
         UseVisualStyleBackColor = false;
@@ -266,7 +316,7 @@ internal sealed class NavButton : Button
         if (_selected)
         {
             using var brush = new SolidBrush(Theme.Accent);
-            pevent.Graphics.FillRectangle(brush, 0, 6, 4, Height - 12);
+            pevent.Graphics.FillRectangle(brush, 0, Px(6), Px(4), Height - Px(12));
         }
     }
 }
@@ -278,9 +328,9 @@ internal sealed class StatusDot : Control
 
     public StatusDot()
     {
-        Size = new Size(18, 18);
+        Size = Px(18, 18);
         DoubleBuffered = true;
-        Margin = new Padding(0, 10, 10, 0);
+        Margin = Pad(0, 10, 10, 0);
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -300,6 +350,6 @@ internal sealed class StatusDot : Control
         using var halo = new SolidBrush(Color.FromArgb(50, _color));
         using var dot = new SolidBrush(_color);
         e.Graphics.FillEllipse(halo, 0, 0, Width - 1, Height - 1);
-        e.Graphics.FillEllipse(dot, 4, 4, Width - 9, Height - 9);
+        e.Graphics.FillEllipse(dot, Px(4), Px(4), Width - Px(9), Height - Px(9));
     }
 }

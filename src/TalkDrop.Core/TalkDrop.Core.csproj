@@ -4,6 +4,8 @@
     <RootNamespace>TalkDrop.Core</RootNamespace>
   </PropertyGroup>
 
-  <!-- Phase 1: add NAudio, System.Security.Cryptography.ProtectedData, Serilog -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="TalkDrop.Tests" />
+  </ItemGroup>
 
 </Project>

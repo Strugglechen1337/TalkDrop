@@ -7,7 +7,8 @@
     "pasteLast": "Ctrl+Alt+V",
     "cycleEngine": "Ctrl+Alt+E",
     "showWindow": "Ctrl+Alt+T",
-    "cycleStyle": "Ctrl+Alt+M"
+    "cycleStyle": "Ctrl+Alt+M",
+    "rewriteSelection": "Ctrl+Alt+R"
   },
   "language": "de",
   "engine": "npu",
@@ -36,6 +37,10 @@
     "VDA",
     "Active Directory"
   ],
+  "replacements": [
+    "Netz Skaler = NetScaler",
+    "Baustein Gruß = Viele Grüße\\nMax Mustermann"
+  ],
   "openMode": {
     "silenceMs": 900,
     "minSpeechMs": 400,
@@ -43,7 +48,8 @@
     "addSpace": true,
     "autoStopMinutes": 10,
     "useSileroVad": true,
-    "stopOnLock": true
+    "stopOnLock": true,
+    "pauseInCalls": true
   },
   "ui": {
     "overlay": true,
@@ -58,7 +64,10 @@
     "provider": "openai",
     "openAiModel": "gpt-5.4-mini",
     "geminiModel": "gemini-flash-latest",
-    "claudeModel": "claude-haiku-5-5"
+    "claudeModel": "claude-haiku-5-5",
+    "appStyles": [
+      "outlook = E-Mail"
+    ]
   },
   "keepAudio": false,
   "maxRecordingSeconds": 600,

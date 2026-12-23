@@ -68,6 +68,8 @@ Jede Phase endet mit einem Test auf dem echten Firmen-Laptop (Gate).
 
 ## Phase 3 – NPU und Komfort
 
-- [ ] Teams-Call-Erkennung (offenen Modus pausieren)
+- [x] Teams-Call-Erkennung (offenen Modus pausieren)
+- [ ] Praxistest: Call-Erkennung mit Teams auf dem Firmen-Laptop
 - [ ] Code-Signatur und Releases
-- [ ] Datei-Transkription
+- [x] Datei-Transkription (MP3, M4A, WAV, WMA, MP4 über Media Foundation)
+- [x] Ersetzungen & Textbausteine, Stil je Programm

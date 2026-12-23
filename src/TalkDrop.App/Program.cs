@@ -21,6 +21,11 @@ internal static class Program
         if (args.Length >= 2 && args[0] == "--screenshots")
         {
             Theme.Initialize(args.Length >= 3 ? args[2] : "light");
+            if (args.Length >= 4)
+            {
+                Dpi.Simulate(float.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture));
+            }
+
             return ScreenshotRenderer.Render(args[1]);
         }
 

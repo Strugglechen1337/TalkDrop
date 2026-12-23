@@ -4,6 +4,7 @@ using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using TalkDrop.Core;
 using TalkDrop.Core.Abstractions;
+using TalkDrop.Core.Audio;
 using TalkDrop.Core.Config;
 
 namespace TalkDrop.Engines.Npu;
@@ -63,6 +64,7 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
     private readonly Float16[] _maskF16;
     private readonly bool _logitsIsF16;
     private readonly List<OrtValue> _owned = new();
+    private bool _disposed;
 
     public string ModelDirectory { get; }
 
@@ -299,35 +301,30 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         var audio = WavReader.ReadPcm16MonoAsFloat(request.WavPcm16kMono.Span);
         var prompt = BuildPrompt(request.Language, request.Vocabulary);
 
-        var texts = new List<string>();
         var tokenCount = 0;
-        lock (_runLock)
+        var text = SpeechSplitter.TranscribeAll(audio, LogMelSpectrogram.NSamples, piece =>
         {
-            for (var offset = 0; offset < audio.Length; offset += LogMelSpectrogram.NSamples)
+            ct.ThrowIfCancellationRequested();
+            lock (_runLock)
             {
-                ct.ThrowIfCancellationRequested();
-                var length = Math.Min(LogMelSpectrogram.NSamples, audio.Length - offset);
-                if (length < LogMelSpectrogram.SampleRate / 4)
+                if (_disposed)
                 {
-                    break;
+                    throw new TranscriptionException("Das NPU-Modell wurde gerade gewechselt.");
                 }
 
-                var tokens = TranscribeChunk(audio.AsSpan(offset, length), prompt, int.MaxValue, ct);
+                var tokens = TranscribeChunk(piece, prompt, int.MaxValue, ct, out var complete);
                 tokenCount += tokens.Count;
-                var text = _tokenizer.Decode(tokens).Trim();
-                if (text.Length > 0)
-                {
-                    texts.Add(text);
-                }
+                return (_tokenizer.Decode(tokens), complete);
             }
-        }
+        });
 
         Log.Info($"NPU: {audio.Length / 16000.0:F1}s audio, {tokenCount} tokens in {sw.ElapsedMilliseconds} ms");
-        return new TranscriptionResult(string.Join(" ", texts), sw.Elapsed, Id);
+        return new TranscriptionResult(text, sw.Elapsed, Id);
     }
 
-    /// <summary>Fast preview of an in-progress recording (only the last 30 s, limited tokens). Returns null if the engine is busy.</summary>
-    public string? TryPreview(ReadOnlySpan<float> audio, string language, int maxTokens = 60)
+    /// <summary>Fast preview of an in-progress recording (only the last 30 s, limited tokens). Returns null if the engine is busy
+    /// or the preview was cancelled because the final text is needed now.</summary>
+    public string? TryPreview(ReadOnlySpan<float> audio, string language, CancellationToken ct, int maxTokens = 60)
     {
         if (!Monitor.TryEnter(_runLock))
         {
@@ -336,9 +333,18 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
 
         try
         {
+            if (_disposed)
+            {
+                return null;
+            }
+
             var start = Math.Max(0, audio.Length - LogMelSpectrogram.NSamples);
-            var tokens = TranscribeChunk(audio[start..], BuildPrompt(language, []), maxTokens + 4, CancellationToken.None);
+            var tokens = TranscribeChunk(audio[start..], BuildPrompt(language, []), maxTokens + 4, ct, out _);
             return _tokenizer.Decode(tokens).Trim();
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
         }
         finally
         {
@@ -351,7 +357,7 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         lock (_runLock)
         {
             var silence = new float[LogMelSpectrogram.SampleRate];
-            TranscribeChunk(silence, BuildPrompt("de", []), maxSteps: 2, CancellationToken.None);
+            TranscribeChunk(silence, BuildPrompt("de", []), maxSteps: 2, CancellationToken.None, out _);
         }
     }
 
@@ -372,8 +378,10 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         return prompt;
     }
 
-    private List<int> TranscribeChunk(ReadOnlySpan<float> audio, List<int> prompt, int maxSteps, CancellationToken ct)
+    /// <param name="complete">False if the decoder ran out of positions before the speech ended.</param>
+    private List<int> TranscribeChunk(ReadOnlySpan<float> audio, List<int> prompt, int maxSteps, CancellationToken ct, out bool complete)
     {
+        complete = false;
         RunEncoder(LogMelSpectrogram.Compute(audio, _melBands));
 
         foreach (var value in _selfA)
@@ -412,6 +420,7 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
             var next = ArgMax();
             if (next == WhisperTokenizer.EndOfText || IsLooping(generated, next))
             {
+                complete = true;
                 break;
             }
 
@@ -604,18 +613,28 @@ public sealed class QnnWhisperTranscriber : ITranscriber, IDisposable
         }
     }
 
+    /// <summary>Waits for a running piece (about a second): freeing buffers the NPU still uses would crash the app.</summary>
     public void Dispose()
     {
-        foreach (var value in _owned)
+        lock (_runLock)
         {
-            value.Dispose();
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        _owned.Clear();
-        _sharedAllocator?.Dispose();
-        _sharedMemoryInfo?.Dispose();
-        _runOptions.Dispose();
-        _encoder.Dispose();
-        _decoder.Dispose();
+            _disposed = true;
+            foreach (var value in _owned)
+            {
+                value.Dispose();
+            }
+
+            _owned.Clear();
+            _sharedAllocator?.Dispose();
+            _sharedMemoryInfo?.Dispose();
+            _runOptions.Dispose();
+            _encoder.Dispose();
+            _decoder.Dispose();
+        }
     }
 }

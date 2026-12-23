@@ -1,13 +1,22 @@
-Zuverlässigkeits-Release für TalkDrop – deine Diktate und deine Zwischenablage sind jetzt besser geschützt.
+TalkDrop bekommt eine aufgeräumte Oberfläche, versteht lange und schnelle Diktate vollständig und kann jetzt auch Audiodateien.
 
-## Neu in v0.9.4
-- **Kein Diktat geht mehr verloren:** Der Text steht schon vor dem Einfügen im Verlauf. Schlägt die Erkennung fehl (z. B. kein Netz), bleibt die Aufnahme im Arbeitsspeicher und lässt sich per Rechtsklick auf das Tray-Symbol **erneut senden** – auch mit einer anderen Engine.
-- **Nicht mehr ins falsche Fenster:** Wechselst du während der Verarbeitung das Fenster, fügt TalkDrop nichts ein. Der Text bleibt im Verlauf, `Strg + Alt + V` fügt ihn ein.
-- **Keine halben Texte:** Unvollständige Antworten von OpenAI, Gemini oder Claude werden verworfen, statt deinen markierten Text zu ersetzen. Claude hat außerdem deutlich mehr Platz für lange Texte.
-- **Zwischenablage bleibt erhalten:** Auch kopierte Bilder, Dateien und formatierter Text sind nach dem Einfügen wieder da.
-- **Mehr Datenschutz:** Diktate landen nicht mehr im Windows-Zwischenablageverlauf (Win + V) und nicht in der Cloud-Zwischenablage.
-- **Sicherer Updater:** Ohne passende SHA-256-Prüfsumme wird kein Update mehr installiert.
-- **Import mit Warnung:** Ändert eine Einstellungsdatei Server-Adressen, fragt TalkDrop vorher nach.
+## Neu in v0.9.5
+- **Audiodateien in Text umwandeln:** Neue Seite „Audiodatei“ für MP3, M4A, WAV, WMA und MP4 – mit Fortschritt, Abbrechen, Kopieren und Speichern.
+- **Stil je Programm:** Zum Beispiel in Outlook automatisch „E-Mail“, im Ticketsystem „Ticket-Eintrag“.
+- **Ersetzungen & Textbausteine:** „Netz Skaler“ wird immer zu „NetScaler“, „Baustein Gruß“ zu einem ganzen Absatz.
+- **Pause bei Anrufen:** Der offene Modus hält bei Anrufen in Teams, Zoom und Webex an und macht danach von selbst weiter.
+- **Erneut senden im Fenster:** Nicht erkannte Aufnahmen stehen jetzt direkt auf der Übersicht.
+
+## Verbessert
+- **Übersichtlicher:** neue Startseite, selten gebrauchte Einstellungen unter „Erweitert“, verständlichere Texte, Sprache per Auswahlliste.
+- **Richtig skaliert:** Fenster und Overlay passen sich an 125 %, 150 % und mehr an.
+- **Schneller:** Seitenwechsel im Fenster dauern nur noch einen Bruchteil der Zeit.
+
+## Behoben
+- Diktate über 30 Sekunden wurden auf der NPU mitten im Wort geteilt; bei schnellem Sprechen konnte das Ende fehlen.
+- Kurze Tonstücke konnten in seltenen Fällen vertauscht werden, wenn der Rechner stark ausgelastet war.
+- Eine noch nicht gespeicherte Auswahl bei Engine oder Stil sprang von selbst zurück.
+- Eine beschädigte Einstellungsdatei führte zum Verlust aller Einstellungen. Jetzt gibt es eine Sicherung.
 
 ## Update & Download
 - **Per eingebautem Updater:** In TalkDrop auf **Info → „Nach Updates suchen“ → „Jetzt aktualisieren“** (oder im Tray-Menü) klicken.

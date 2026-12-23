@@ -45,6 +45,9 @@ public sealed class AppConfig
     public List<string> Vocabulary { get; set; } =
         ["Citrix", "NetScaler", "StoreFront", "FSLogix", "PVS", "VDA", "Active Directory"];
 
+    /// <summary>Replacements and text blocks, one "gesprochen = geschrieben" per entry (\n = line break).</summary>
+    public List<string> Replacements { get; set; } = [];
+
     public PostProcessSettings PostProcess { get; set; } = new();
 
     /// <summary>Debug only: keep the last recording as last.wav in the base dir.</summary>
@@ -146,6 +149,13 @@ public sealed class OpenModeSettings
 
     /// <summary>Stop listening when Windows is locked.</summary>
     public bool StopOnLock { get; set; } = true;
+
+    /// <summary>Do not listen while one of the <see cref="CallApps"/> uses the microphone.</summary>
+    public bool PauseInCalls { get; set; } = true;
+
+    /// <summary>Process or package names: Teams (new, classic), Teams in Citrix, Zoom, Webex.</summary>
+    public List<string> CallApps { get; set; } =
+        ["ms-teams", "MSTeams", "Teams", "HdxRtcEngine", "Zoom", "CiscoCollabHost", "Webex"];
 }
 
 public sealed class UiSettings
@@ -207,6 +217,9 @@ public sealed class PostProcessSettings
     /// <summary>Target style used when <see cref="ResetToDefaultAfterUse"/> is enabled.</summary>
     public string DefaultStyle { get; set; } = DictationStyles.Corrected;
 
+    /// <summary>Styles for certain programs, one "process = style" per entry, e.g. "outlook = E-Mail".</summary>
+    public List<string> AppStyles { get; set; } = [];
+
     /// <summary>"openai", "gemini" or "claude" – uses the API key of that provider.</summary>
     public string Provider { get; set; } = EngineIds.OpenAi;
 
@@ -226,6 +239,14 @@ public sealed class PostProcessSettings
 
     public string CustomPrompt { get; set; } =
         "Formuliere den diktierten Text sauber und professionell auf Deutsch. Behalte alle Fakten bei, erfinde nichts.";
+
+    /// <summary>Copy with another style, for a single dictation.</summary>
+    public PostProcessSettings WithStyle(string style)
+    {
+        var copy = (PostProcessSettings)MemberwiseClone();
+        copy.Style = style;
+        return copy;
+    }
 }
 
 public static class DictationStyles

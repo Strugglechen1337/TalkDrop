@@ -51,7 +51,7 @@ public sealed class SecretStore : ISecretProvider
     {
         lock (_sync)
         {
-            var map = ReadMap();
+            var map = ReadMap(forUpdate: true);
             if (string.IsNullOrEmpty(value))
             {
                 map.Remove(name);
@@ -62,11 +62,14 @@ public sealed class SecretStore : ISecretProvider
                 map[name] = Convert.ToBase64String(cipher);
             }
 
-            File.WriteAllText(_path, JsonSerializer.Serialize(map, new JsonSerializerOptions { WriteIndented = true }));
+            var tmp = _path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(map, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tmp, _path, overwrite: true);
         }
     }
 
-    private Dictionary<string, string> ReadMap()
+    /// <param name="forUpdate">Fail if the file is only locked: writing an empty map would delete the other keys.</param>
+    private Dictionary<string, string> ReadMap(bool forUpdate = false)
     {
         try
         {
@@ -76,7 +79,7 @@ public sealed class SecretStore : ISecretProvider
                        ?? new Dictionary<string, string>();
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!(forUpdate && ex is IOException))
         {
             Log.Error("secrets.json unreadable", ex);
         }

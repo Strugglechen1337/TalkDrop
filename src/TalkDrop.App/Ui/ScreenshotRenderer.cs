@@ -5,7 +5,7 @@ namespace TalkDrop.App.Ui;
 
 /// <summary>
 /// Renders each page of the real main window (with demo data) and the overlay to PNG files.
-/// Invoked as: TalkDrop.exe --screenshots &lt;output-dir&gt;
+/// Invoked as: TalkDrop.exe --screenshots &lt;output-dir&gt; [theme] [simulated scaling, e.g. 1.5]
 /// </summary>
 internal static class ScreenshotRenderer
 {
@@ -20,7 +20,7 @@ internal static class ScreenshotRenderer
             window.Location = new Point(0, 0);
             window.Show();
 
-            foreach (var page in new[] { "home", "hotkeys", "engines", "styles", "npu", "open", "general", "history" })
+            foreach (var page in new[] { "home", "hotkeys", "engines", "styles", "npu", "open", "file", "general", "history" })
             {
                 window.Navigate(page);
                 Pump();
@@ -90,6 +90,14 @@ internal static class ScreenshotRenderer
 
         public IReadOnlyList<string> HotkeyErrors => [];
 
+        public int FailedCount => 0;
+
+        public bool FileBusy => false;
+
+        public string FileStatus => string.Empty;
+
+        public string FileText => string.Empty;
+
         public string? UpdateInfo => null;
 
         public string? UpdateUrl => null;
@@ -139,6 +147,18 @@ internal static class ScreenshotRenderer
         public Task CheckForUpdatesManualAsync() => Task.CompletedTask;
 
         public Task InstallUpdateAsync() => Task.CompletedTask;
+
+        public Task RetryFailedAsync() => Task.CompletedTask;
+
+        public void DiscardFailed()
+        {
+        }
+
+        public Task TranscribeFileAsync(string path) => Task.CompletedTask;
+
+        public void CancelFile()
+        {
+        }
 
         public void SuspendHotkeys(bool suspend)
         {

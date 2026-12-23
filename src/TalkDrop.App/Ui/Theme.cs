@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
+using static TalkDrop.App.Ui.Dpi;
 
 namespace TalkDrop.App.Ui;
 
@@ -198,13 +199,13 @@ internal static class Theme
         }
     }
 
-    public static readonly Font Title = new("Segoe UI Semibold", 18f);
-    public static readonly Font Heading = new("Segoe UI Semibold", 11.5f);
-    public static readonly Font Body = new("Segoe UI", 10f);
-    public static readonly Font BodyBold = new("Segoe UI Semibold", 10f);
-    public static readonly Font Small = new("Segoe UI", 9f);
-    public static readonly Font Mono = new("Cascadia Mono", 9.5f);
-    public static readonly Font Big = new("Segoe UI Semibold", 22f);
+    public static readonly Font Title = new("Segoe UI Semibold", 18f * FontFactor);
+    public static readonly Font Heading = new("Segoe UI Semibold", 11.5f * FontFactor);
+    public static readonly Font Body = new("Segoe UI", 10f * FontFactor);
+    public static readonly Font BodyBold = new("Segoe UI Semibold", 10f * FontFactor);
+    public static readonly Font Small = new("Segoe UI", 9f * FontFactor);
+    public static readonly Font Mono = new("Cascadia Mono", 9.5f * FontFactor);
+    public static readonly Font Big = new("Segoe UI Semibold", 22f * FontFactor);
 
     public static Color StateColor(AppState state) => state switch
     {
@@ -217,7 +218,7 @@ internal static class Theme
 
     public static Button Primary(string text, EventHandler? click = null)
     {
-        var button = new Button
+        var button = new ThemedButton
         {
             Text = text,
             AutoSize = true,
@@ -226,8 +227,8 @@ internal static class Theme
             BackColor = Accent,
             ForeColor = Color.White,
             Font = BodyBold,
-            Padding = new Padding(14, 6, 14, 6),
-            Margin = new Padding(0, 4, 8, 4),
+            Padding = Pad(14, 6, 14, 6),
+            Margin = Pad(0, 4, 8, 4),
             Cursor = Cursors.Hand,
             UseVisualStyleBackColor = false,
         };
@@ -243,7 +244,7 @@ internal static class Theme
 
     public static Button Secondary(string text, EventHandler? click = null)
     {
-        var button = new Button
+        var button = new ThemedButton
         {
             Text = text,
             AutoSize = true,
@@ -252,8 +253,8 @@ internal static class Theme
             BackColor = Card,
             ForeColor = Text,
             Font = Body,
-            Padding = new Padding(12, 5, 12, 5),
-            Margin = new Padding(0, 4, 8, 4),
+            Padding = Pad(12, 5, 12, 5),
+            Margin = Pad(0, 4, 8, 4),
             Cursor = Cursors.Hand,
             UseVisualStyleBackColor = false,
         };
@@ -274,19 +275,19 @@ internal static class Theme
         Font = font ?? Body,
         ForeColor = color ?? Text,
         MaximumSize = maxWidth > 0 ? new Size(maxWidth, 0) : Size.Empty,
-        Margin = new Padding(0, 4, 0, 4),
+        Margin = Pad(0, 4, 0, 4),
         UseMnemonic = false,
     };
 
     public static TextBox MakeTextBox(int width = 320, bool password = false) => new()
     {
-        Width = width,
+        Width = Px(width),
         Font = Body,
         BackColor = Input,
         ForeColor = Text,
         BorderStyle = BorderStyle.FixedSingle,
         UseSystemPasswordChar = password,
-        Margin = new Padding(0, 4, 8, 4),
+        Margin = Pad(0, 4, 8, 4),
     };
 
     public static CheckBox Check(string text) => new()
@@ -295,7 +296,7 @@ internal static class Theme
         AutoSize = true,
         Font = Body,
         ForeColor = Text,
-        Margin = new Padding(0, 6, 0, 6),
+        Margin = Pad(0, 6, 0, 6),
     };
 
     public static NumericUpDown Number(decimal min, decimal max, decimal increment = 1, int decimals = 0) => new()
@@ -304,11 +305,11 @@ internal static class Theme
         Maximum = max,
         Increment = increment,
         DecimalPlaces = decimals,
-        Width = 110,
+        Width = Px(110),
         Font = Body,
         BackColor = Input,
         ForeColor = Text,
-        Margin = new Padding(0, 4, 8, 4),
+        Margin = Pad(0, 4, 8, 4),
     };
 
     public static ComboBox Combo(params string[] items)
@@ -316,12 +317,12 @@ internal static class Theme
         var combo = new ComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = 240,
+            Width = Px(240),
             Font = Body,
             BackColor = Input,
             ForeColor = Text,
             FlatStyle = IsDark ? FlatStyle.Flat : FlatStyle.Standard,
-            Margin = new Padding(0, 4, 8, 4),
+            Margin = Pad(0, 4, 8, 4),
         };
         combo.Items.AddRange(items);
         return combo;

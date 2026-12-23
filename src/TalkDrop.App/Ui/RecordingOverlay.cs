@@ -4,7 +4,8 @@ namespace TalkDrop.App.Ui;
 
 /// <summary>
 /// Small floating status pill (bottom centre of the active screen). Never takes focus,
-/// so the text still lands in the window the user is typing in.
+/// so the text still lands in the window the user is typing in. All numbers are logical pixels;
+/// <see cref="Dpi.Factor"/> is applied when sizing the window and once for the whole drawing.
 /// </summary>
 internal sealed class RecordingOverlay : Form
 {
@@ -21,6 +22,7 @@ internal sealed class RecordingOverlay : Form
     private AppState _state = AppState.Idle;
     private string _text = string.Empty;
     private string? _preview;
+    private (Size Size, bool Preview) _shape;
     private bool _cloudActive;
     private bool _toastActive;
     private string _toastText = string.Empty;
@@ -33,10 +35,9 @@ internal sealed class RecordingOverlay : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        Size = new Size(300, 52);
+        SetLogicalSize(new Size(300, 52));
         BackColor = Color.FromArgb(17, 24, 39);
         DoubleBuffered = true;
-        ApplyShape();
 
         _timer.Tick += (_, _) => Tick();
         _toastTimer.Tick += (_, _) => DismissToast();
@@ -59,15 +60,26 @@ internal sealed class RecordingOverlay : Form
         }
 
         _preview = preview;
-        var size = ComputeSize();
-        if (Size != size)
+        if (SetLogicalSize(ComputeSize()))
         {
-            Size = size;
-            ApplyShape();
             Reposition();
         }
 
         Invalidate();
+    }
+
+    private bool SetLogicalSize(Size size)
+    {
+        var shape = (size, _preview is not null);
+        if (shape == _shape)
+        {
+            return false;
+        }
+
+        _shape = shape;
+        Size = Dpi.Px(size.Width, size.Height);
+        ApplyShape();
+        return true;
     }
 
     private Size ComputeSize()
@@ -105,8 +117,8 @@ internal sealed class RecordingOverlay : Form
 
     private static Font CreateOverlayFont() =>
         Theme.OverlayMonoFont
-            ? new Font("Cascadia Mono", 9.5f, FontStyle.Bold)
-            : new Font("Segoe UI Semibold", 10f);
+            ? new Font("Cascadia Mono", 12.7f, FontStyle.Bold, GraphicsUnit.Pixel)
+            : new Font("Segoe UI Semibold", 13.3f, GraphicsUnit.Pixel);
 
     private static Color Lerp(Color a, Color b, float t) => Color.FromArgb(
         (int)(a.A + (b.A - a.A) * t),
@@ -116,14 +128,14 @@ internal sealed class RecordingOverlay : Form
 
     private void ApplyShape()
     {
-        using var shape = Theme.RoundedRect(new RectangleF(0, 0, Width, Height), _preview is null ? Height / 2f : 18f);
+        using var shape = Theme.RoundedRect(new RectangleF(0, 0, Width, Height), _preview is null ? Height / 2f : 18f * Dpi.Factor);
         Region = new Region(shape);
     }
 
     private void Reposition()
     {
         var screen = Screen.FromPoint(Cursor.Position).WorkingArea;
-        Location = new Point(screen.Left + (screen.Width - Width) / 2, screen.Bottom - Height - 28);
+        Location = new Point(screen.Left + (screen.Width - Width) / 2, screen.Bottom - Height - Dpi.Px(28));
     }
 
     protected override CreateParams CreateParams
@@ -151,12 +163,7 @@ internal sealed class RecordingOverlay : Form
         _toastCount = totalCount;
         _preview = null;
 
-        var size = ToastSize();
-        if (Size != size)
-        {
-            Size = size;
-            ApplyShape();
-        }
+        SetLogicalSize(ToastSize());
 
         Reposition();
         if (!Visible)
@@ -214,12 +221,7 @@ internal sealed class RecordingOverlay : Form
         _levelSource = levelSource;
         _cloudActive = isCloud;
 
-        var size = ComputeSize();
-        if (Size != size)
-        {
-            Size = size;
-            ApplyShape();
-        }
+        SetLogicalSize(ComputeSize());
 
         Reposition();
         if (!Visible)
@@ -243,18 +245,21 @@ internal sealed class RecordingOverlay : Form
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.ScaleTransform(Dpi.Factor, Dpi.Factor);
+        var (width, height) = (_shape.Size.Width, _shape.Size.Height);
+        var bounds = new Rectangle(0, 0, width, height);
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
         // Themed pill background + subtle outer glow border (Cyberpunk / Matrix / Synthwave / Dark).
-        var radius = _preview is null ? Height / 2f : 18f;
+        var radius = _preview is null ? height / 2f : 18f;
         using (var bgBrush = new SolidBrush(Theme.OverlayBack))
         {
-            g.FillRectangle(bgBrush, ClientRectangle);
+            g.FillRectangle(bgBrush, bounds);
         }
 
-        var borderRect = new RectangleF(1.25f, 1.25f, Width - 2.5f, Height - 2.5f);
+        var borderRect = new RectangleF(1.25f, 1.25f, width - 2.5f, height - 2.5f);
         using (var borderPath = Theme.RoundedRect(borderRect, Math.Max(4f, radius - 1f)))
-        using (var borderBrush = new LinearGradientBrush(ClientRectangle, Theme.OverlayBorder, Theme.OverlayBorderAlt, LinearGradientMode.Horizontal))
+        using (var borderBrush = new LinearGradientBrush(bounds, Theme.OverlayBorder, Theme.OverlayBorderAlt, LinearGradientMode.Horizontal))
         using (var glowPen = new Pen(Color.FromArgb(75, Theme.OverlayBorder), 4.5f))
         using (var borderPen = new Pen(borderBrush, 1.8f))
         {
@@ -282,7 +287,7 @@ internal sealed class RecordingOverlay : Form
             if (_toastCount > 1)
             {
                 var spacing = 12f;
-                var startX = Width - 20f - (_toastCount - 1) * spacing;
+                var startX = width - 20f - (_toastCount - 1) * spacing;
                 for (var i = 0; i < _toastCount; i++)
                 {
                     var active = i == _toastIndex;
@@ -317,8 +322,8 @@ internal sealed class RecordingOverlay : Form
             ? $"{_text}  {elapsed:m\\:ss}"
             : _text;
         var showWave = _state is AppState.Recording or AppState.Listening;
-        var waveX0 = Width - 18 - _levels.Length * 4;
-        var maxTextWidth = showWave ? Math.Max(80, waveX0 - 52) : Width - 60;
+        var waveX0 = width - 18 - _levels.Length * 4;
+        var maxTextWidth = showWave ? Math.Max(80, waveX0 - 52) : width - 60;
 
         using (var font = CreateOverlayFont())
         using (var brush = new SolidBrush(Theme.OverlayText))
@@ -329,9 +334,9 @@ internal sealed class RecordingOverlay : Form
 
         if (_preview is not null)
         {
-            using var font = Theme.OverlayMonoFont ? new Font("Cascadia Mono", 9f) : new Font("Segoe UI", 9.5f);
+            using var font = Theme.OverlayMonoFont ? new Font("Cascadia Mono", 12f, GraphicsUnit.Pixel) : new Font("Segoe UI", 12.7f, GraphicsUnit.Pixel);
             using var brush = new SolidBrush(Theme.OverlaySubText);
-            g.DrawString(_preview, font, brush, new RectangleF(20, band - 8, Width - 40, Height - band + 4));
+            g.DrawString(_preview, font, brush, new RectangleF(20, band - 8, width - 40, height - band + 4));
         }
 
         if (showWave)

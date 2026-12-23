@@ -17,7 +17,7 @@ public static class Http
             AutomaticDecompression = DecompressionMethods.All,
         };
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(120) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("TalkDrop/0.1");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("TalkDrop");
         return client;
     });
 

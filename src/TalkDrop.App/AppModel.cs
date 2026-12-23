@@ -34,6 +34,16 @@ internal interface IAppController
 
     string NpuStatus { get; }
 
+    /// <summary>Recordings that could not be transcribed and are waiting in memory.</summary>
+    int FailedCount { get; }
+
+    /// <summary>Audio file transcription: is it running, how far is it, what is there so far.</summary>
+    bool FileBusy { get; }
+
+    string FileStatus { get; }
+
+    string FileText { get; }
+
     /// <summary>Set when a newer GitHub release exists, e.g. "Version 0.3.0 ist verfügbar".</summary>
     string? UpdateInfo { get; }
 
@@ -66,6 +76,14 @@ internal interface IAppController
     Task InstallUpdateAsync();
 
     void SuspendHotkeys(bool suspend);
+
+    Task RetryFailedAsync();
+
+    void DiscardFailed();
+
+    Task TranscribeFileAsync(string path);
+
+    void CancelFile();
 
     void ClearHistory();
 

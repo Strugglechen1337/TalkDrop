@@ -4,8 +4,10 @@ using TalkDrop.App.Hotkeys;
 using TalkDrop.Core;
 using TalkDrop.Core.Audio;
 using TalkDrop.Core.Config;
+using TalkDrop.Core.Text;
 using TalkDrop.Engines;
 using TalkDrop.Engines.Npu;
+using static TalkDrop.App.Ui.Dpi;
 
 namespace TalkDrop.App.Ui;
 
@@ -15,16 +17,27 @@ namespace TalkDrop.App.Ui;
 /// </summary>
 internal sealed class MainWindow : Form
 {
-    private const int CardWidth = 700;
+    private static readonly int CardWidth = Px(700);
+
+    private static readonly (string Code, string Name)[] Languages =
+    [
+        ("de", "Deutsch"), ("en", "Englisch"), ("fr", "Französisch"), ("es", "Spanisch"), ("it", "Italienisch"), ("nl", "Niederländisch"),
+        ("pl", "Polnisch"), ("pt", "Portugiesisch"), ("tr", "Türkisch"), ("cs", "Tschechisch"), ("da", "Dänisch"), ("sv", "Schwedisch"),
+        ("hu", "Ungarisch"), ("ro", "Rumänisch"), ("hr", "Kroatisch"), ("ru", "Russisch"), ("uk", "Ukrainisch"), ("ar", "Arabisch"),
+    ];
 
     private readonly IAppController _app;
-    private readonly ScrollPanel _content = new() { Dock = DockStyle.Fill, Padding = new Padding(28, 22, 28, 22) };
-    private readonly Panel _saveBar = new() { Dock = DockStyle.Bottom, Height = 72, Padding = new Padding(32, 14, 32, 10) };
+    private readonly ScrollPanel _content = new() { Dock = DockStyle.Fill, Padding = Pad(28, 22, 28, 22) };
+    private readonly Panel _saveBar = new() { Dock = DockStyle.Bottom, Height = Px(72), Padding = Pad(32, 14, 32, 10) };
     private readonly Label _saveStatus = Theme.MakeLabel(string.Empty, Theme.Small, Theme.Muted);
     private readonly List<(NavButton Button, string Key)> _nav = new();
     private readonly Dictionary<string, Func<Control>> _pages = new();
     private readonly HashSet<string> _settingsPages = ["hotkeys", "engines", "styles", "npu", "open", "general"];
+    private readonly Dictionary<string, (Control Page, string Key)> _built = new();
     private string _current = "home";
+    private string? _shownEngine;
+    private string? _shownStyle;
+    private IReadOnlyList<HistoryEntry>? _shownHistory;
 
     // ---- hotkeys
     private readonly HotkeyBox _hkDictate = new();
@@ -42,7 +55,7 @@ internal sealed class MainWindow : Form
     private readonly RadioButton _engNpu = Radio("NPU – lokal auf dem Snapdragon (empfohlen, Audio bleibt auf dem Gerät)", bold: true);
     private readonly RadioButton _engOpenAi = Radio("OpenAI – Cloud", bold: true);
     private readonly RadioButton _engGemini = Radio("Google Gemini – Cloud", bold: true);
-    private readonly TextBox _language = Theme.MakeTextBox(80);
+    private readonly ComboBox _language = Theme.Combo(Languages.Select(l => l.Name).ToArray());
     private readonly TextBox _openAiModel = Theme.MakeTextBox(240);
     private readonly TextBox _openAiKey = Theme.MakeTextBox(330, password: true);
     private readonly Label _openAiTest = Theme.MakeLabel(string.Empty, Theme.Small, Theme.Muted);
@@ -62,6 +75,11 @@ internal sealed class MainWindow : Form
     private readonly TextBox _ppGeminiModel = Theme.MakeTextBox(240);
     private readonly TextBox _ppClaudeModel = Theme.MakeTextBox(240);
     private readonly TextBox _ppCustom = MultiLine(80);
+    private readonly Control?[] _modelRows = new Control?[3];
+    private readonly TextBox _replacements = MultiLine(110);
+    private readonly TextBox _appStyles = MultiLine(70);
+    private readonly ComboBox _styleApp = Theme.Combo();
+    private readonly ComboBox _styleForApp = Theme.Combo(DictationStyles.All.Select(DictationStyles.Label).ToArray());
     private readonly CheckBox _vcEnabled = Theme.Check("Sprachbefehle: „neue Zeile“, „neuer Absatz“, „Aufzählungspunkt“");
     private readonly CheckBox _vcPunct = Theme.Check("Gesprochene Satzzeichen umwandeln („Komma“, „Punkt“, „Fragezeichen“ …)");
 
@@ -70,10 +88,10 @@ internal sealed class MainWindow : Form
     private readonly Label _npuVariantHint = Theme.MakeLabel(string.Empty, Theme.Small, Theme.Muted);
     private readonly ComboBox _npuPerf = Theme.Combo("burst", "sustained_high_performance", "high_performance", "balanced", "power_saver");
     private readonly CheckBox _npuPreload = Theme.Check("Modell beim Start laden (erstes Diktat ohne Wartezeit)");
-    private readonly CheckBox _npuPrompt = Theme.Check("Vokabelliste als Whisper-Prompt nutzen (bessere Schreibweise von Fachbegriffen)");
-    private readonly CheckBox _npuShared = Theme.Check("Zero-Copy-Speicher zwischen CPU und NPU (schneller, fällt automatisch zurück)");
+    private readonly CheckBox _npuPrompt = Theme.Check("Vokabelliste mitgeben (bessere Schreibweise von Fachbegriffen)");
+    private readonly CheckBox _npuShared = Theme.Check("Gemeinsamer Speicher für CPU und NPU (schneller; schaltet sich ab, wenn es nicht geht)");
     private readonly CheckBox _npuPreview = Theme.Check("Live-Vorschau des Textes während der Aufnahme");
-    private readonly Label _npuStatus = Theme.MakeLabel(string.Empty, Theme.Body, Theme.Text, CardWidth - 60);
+    private readonly Label _npuStatus = Theme.MakeLabel(string.Empty, Theme.Body, Theme.Text, CardWidth - Px(60));
     private readonly Label _npuProgress = Theme.MakeLabel(string.Empty, Theme.Small, Theme.Muted);
 
     // ---- open mode
@@ -83,12 +101,13 @@ internal sealed class MainWindow : Form
     private readonly NumericUpDown _openAutoStop = Theme.Number(0, 240, 1);
     private readonly NumericUpDown _silenceThreshold = Theme.Number(0.001m, 0.05m, 0.001m, 3);
     private readonly CheckBox _openSpace = Theme.Check("Leerzeichen zwischen aufeinanderfolgenden Sätzen einfügen");
-    private readonly CheckBox _openSilero = Theme.Check("Neuronale Spracherkennung (Silero VAD) – ignoriert Tastatur und Hintergrundgespräche besser");
+    private readonly CheckBox _openSilero = Theme.Check("Sprache per KI erkennen – ignoriert Tastatur und Hintergrundgeräusche besser");
+    private readonly CheckBox _openCalls = Theme.Check("Bei Anrufen pausieren (Teams, Zoom, Webex) – danach geht es von selbst weiter");
     private readonly CheckBox _openLock = Theme.Check("Beim Sperren von Windows automatisch beenden");
 
     // ---- general
     private readonly ComboBox _mic = Theme.Combo();
-    private readonly ProgressBar _micLevel = new() { Width = 240, Height = 10, Maximum = 100, Style = ProgressBarStyle.Continuous, Margin = new Padding(0, 14, 8, 4) };
+    private readonly ProgressBar _micLevel = new() { Width = Px(240), Height = Px(10), Maximum = 100, Style = ProgressBarStyle.Continuous, Margin = Pad(0, 14, 8, 4) };
     private readonly ComboBox _insertMode = Theme.Combo("Automatisch (Remote-Sitzungen tippen, sonst einfügen)", "Immer einfügen (Zwischenablage)", "Immer tippen (ohne Zwischenablage)");
     private readonly TextBox _typeApps = Theme.MakeTextBox(400);
     private readonly ComboBox _typedNewline = Theme.Combo("Umschalt+Enter (sicher in Chats)", "Enter");
@@ -97,25 +116,35 @@ internal sealed class MainWindow : Form
     private readonly CheckBox _autostart = Theme.Check("Mit Windows starten (nur für diesen Benutzer, ohne Admin)");
 
     // ---- info / updater
-    private readonly Label _infoUpdateLabel = Theme.MakeLabel("Du nutzt die aktuelle Version.", Theme.Body, Theme.Muted, CardWidth - 60);
+    private readonly Label _infoUpdateLabel = Theme.MakeLabel("Du nutzt die aktuelle Version.", Theme.Body, Theme.Muted, CardWidth - Px(60));
     private Button? _installUpdateBtn;
     private Button? _checkUpdateBtn;
     private readonly CheckBox _updates = Theme.Check("Beim Start auf neue Versionen prüfen (GitHub)");
     private readonly ComboBox _theme = Theme.Combo("Wie Windows", "Hell", "Dunkel", "Cyberpunk (Neon)", "Matrix (Terminal)", "Synthwave (Sunset)");
     private readonly NumericUpDown _historySize = Theme.Number(0, 200, 5);
 
+    // ---- audio file
+    private readonly Button _fileChoose = Theme.Primary("Datei auswählen …");
+    private readonly Button _fileCancel = Theme.Secondary("Abbrechen");
+    private readonly Label _fileStatus = Theme.MakeLabel(string.Empty, Theme.Body, Theme.Muted, CardWidth - Px(60));
+    private readonly TextBox _fileText = MultiLine(330);
+    private readonly Button _fileCopy = Theme.Secondary("Kopieren");
+    private readonly Button _fileSave = Theme.Secondary("Als Textdatei speichern …");
+
     // ---- live
     private readonly StatusDot _homeDot = new();
     private readonly Label _homeState = Theme.MakeLabel(string.Empty, Theme.Big);
-    private readonly Label _homeDetail = Theme.MakeLabel(string.Empty, Theme.Body, Theme.Muted, CardWidth - 60);
-    private readonly Label _homeStyle = Theme.MakeLabel(string.Empty, Theme.BodyBold, Theme.Accent);
+    private readonly Label _homeDetail = Theme.MakeLabel(string.Empty, Theme.Body, Theme.Muted, CardWidth - Px(60));
+    private readonly Label _homeFailedText = Theme.MakeLabel(string.Empty, Theme.Body, Theme.Text, CardWidth - Px(60));
+    private readonly Label _homeUpdateText = Theme.MakeLabel(string.Empty, Theme.Body, Theme.Text, CardWidth - Px(60));
+    private Card? _homeFailed;
     private readonly ComboBox _homeEnginePicker = Theme.Combo("NPU (lokal)", "OpenAI (Cloud)", "Gemini (Cloud)");
     private readonly ComboBox _homeStylePicker = Theme.Combo(DictationStyles.All.Select(DictationStyles.Label).ToArray());
     private bool _syncingHomePickers;
     private readonly Button _homeDictate;
     private readonly Button _homeOpen;
     private readonly FlowLayoutPanel _homeHistory = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true };
-    private readonly ListView _historyList = new() { View = View.Details, FullRowSelect = true, Width = CardWidth - 44, Height = 380, Font = Theme.Body, BorderStyle = BorderStyle.None, HeaderStyle = ColumnHeaderStyle.Nonclickable };
+    private readonly ListView _historyList = new() { View = View.Details, FullRowSelect = true, Width = CardWidth - Px(44), Height = Px(380), Font = Theme.Body, BorderStyle = BorderStyle.None, HeaderStyle = ColumnHeaderStyle.Nonclickable };
 
     public MainWindow(IAppController app)
     {
@@ -123,12 +152,17 @@ internal sealed class MainWindow : Form
         Text = "TalkDrop";
         Icon = AppIcon.Window;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(1020, 780);
-        MinimumSize = new Size(940, 640);
+        AutoScaleMode = AutoScaleMode.None; // sizes are already scaled, see Dpi
+        ClientSize = Px(1020, 780);
+        MinimumSize = Px(940, 640);
+
+        // With a high scaling the window would otherwise be taller than a laptop screen.
+        var screen = Screen.FromPoint(Cursor.Position).WorkingArea.Size;
+        MinimumSize = new Size(Math.Min(MinimumSize.Width, screen.Width), Math.Min(MinimumSize.Height, screen.Height));
+        Size = new Size(Math.Min(Width, screen.Width), Math.Min(Height, screen.Height));
         BackColor = Theme.Background;
         ForeColor = Theme.Text;
         Font = Theme.Body;
-        AutoScaleMode = AutoScaleMode.Dpi;
 
         _content.BackColor = Theme.Background;
         _saveBar.BackColor = Theme.Card;
@@ -138,6 +172,15 @@ internal sealed class MainWindow : Form
 
         _homeDictate = Theme.Primary("🎙  Diktat starten", (_, _) => _app.ToggleDictation());
         _homeOpen = Theme.Secondary("👂  Offener Modus", (_, _) => _app.ToggleOpenMode());
+
+        _fileText.ReadOnly = true;
+        _fileChoose.Click += async (_, _) => await ChooseFileAsync();
+        _fileCancel.Click += (_, _) => _app.CancelFile();
+        _fileCopy.Click += (_, _) => CopyText(_app.FileText);
+        _fileSave.Click += (_, _) => SaveFileText();
+        _ppProvider.SelectedIndexChanged += (_, _) => ShowModelRow();
+        _styleApp.DropDown += (_, _) => FillRunningApps();
+        _insertMode.Width = _typeApps.Width;
 
         foreach (var box in new[] { _hkDictate, _hkOpen, _hkCancel, _hkPaste, _hkCycle, _hkStyle, _hkRewrite, _hkShow })
         {
@@ -169,19 +212,79 @@ internal sealed class MainWindow : Form
         _current = key;
         foreach (var (button, k) in _nav)
         {
-            button.Selected = k == key;
+            if (button.Selected != (k == key))
+            {
+                button.Selected = k == key;
+            }
         }
 
+        var page = PageFor(key, factory);
         _content.SuspendLayout();
         _content.AutoScrollPosition = Point.Empty;
-        _content.Controls.Clear();
-        var page = factory();
-        page.Location = new Point(_content.Padding.Left, _content.Padding.Top);
-        _content.Controls.Add(page);
+        if (page.Parent != _content)
+        {
+            page.Location = new Point(_content.Padding.Left, _content.Padding.Top);
+            _content.Controls.Add(page);
+        }
+
+        // Hide and show instead of removing: moving a page out and in again costs a tenth of a second.
+        foreach (Control other in _content.Controls)
+        {
+            if (other != page)
+            {
+                other.Visible = false;
+            }
+        }
+
+        page.Visible = true;
         _content.ResumeLayout(performLayout: true);
         _content.AutoScrollPosition = Point.Empty;
         _saveBar.Visible = _settingsPages.Contains(key);
         RefreshLive();
+    }
+
+    /// <summary>Pages are built once and kept, so switching is instant. Only outdated ones are built again.</summary>
+    private Control PageFor(string name, Func<Control> build)
+    {
+        var key = PageKey(name);
+        if (_built.TryGetValue(name, out var old) && old.Key == key)
+        {
+            return old.Page;
+        }
+
+        // The editors are fields and move over to the new page; the rest goes away with the old one.
+        var page = build();
+        _built[name] = (page, key);
+        old.Page?.Dispose();
+        return page;
+    }
+
+    /// <summary>Everything a page shows that is neither an editor nor updated in <see cref="RefreshLive"/>.</summary>
+    private string PageKey(string name)
+    {
+        var c = _app.Config;
+        return name switch
+        {
+            "home" => string.Join('|', c.Hotkey, c.Mode, c.Hotkeys.OpenMode, c.Hotkeys.PasteLast, c.Hotkeys.RewriteSelection,
+                c.Hotkeys.CycleEngine, c.Hotkeys.CycleStyle, _app.UpdateInfo is null, _app.UpdateAvailable),
+            "hotkeys" => string.Join('|', _app.HotkeyErrors),
+            _ => string.Empty,
+        };
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            foreach (var (page, _) in _built.Values)
+            {
+                page.Dispose();
+            }
+
+            _built.Clear();
+        }
+
+        base.Dispose(disposing);
     }
 
     // ---------------------------------------------------------------- chrome
@@ -192,15 +295,15 @@ internal sealed class MainWindow : Form
         AutoSize = true,
         Font = bold ? Theme.BodyBold : Theme.Body,
         ForeColor = Theme.Text,
-        Margin = new Padding(0, 5, 0, 5),
+        Margin = Pad(0, 5, 0, 5),
         UseMnemonic = false,
     };
 
     private static TextBox MultiLine(int height) => new()
     {
         Multiline = true,
-        Width = CardWidth - 48,
-        Height = height,
+        Width = CardWidth - Px(48),
+        Height = Px(height),
         ScrollBars = ScrollBars.Vertical,
         Font = Theme.Body,
         BorderStyle = BorderStyle.FixedSingle,
@@ -211,16 +314,16 @@ internal sealed class MainWindow : Form
 
     private void BuildChrome()
     {
-        var sidebar = new Panel { Dock = DockStyle.Left, Width = 220, BackColor = Theme.Sidebar };
-        var brand = new Panel { Dock = DockStyle.Top, Height = 92, BackColor = Theme.Sidebar };
+        var sidebar = new Panel { Dock = DockStyle.Left, Width = Px(220), TabIndex = 0, BackColor = Theme.Sidebar };
+        var brand = new Panel { Dock = DockStyle.Top, Height = Px(92), BackColor = Theme.Sidebar };
         brand.Paint += (_, e) =>
         {
-            Theme.DrawLogo(e.Graphics, new RectangleF(22, 24, 40, 46), Color.FromArgb(96, 165, 250), Theme.Violet, Color.White);
-            using var title = new Font("Segoe UI Semibold", 15f);
-            using var sub = new Font("Segoe UI", 8.5f);
-            e.Graphics.DrawString("TalkDrop", title, Brushes.White, 70, 26);
+            Theme.DrawLogo(e.Graphics, new RectangleF(Px(22), Px(24), Px(40), Px(46)), Color.FromArgb(96, 165, 250), Theme.Violet, Color.White);
+            using var title = new Font("Segoe UI Semibold", 15f * FontFactor);
+            using var sub = new Font("Segoe UI", 8.5f * FontFactor);
+            e.Graphics.DrawString("TalkDrop", title, Brushes.White, Px(70), Px(26));
             using var muted = new SolidBrush(Theme.SidebarText);
-            e.Graphics.DrawString("Sprechen. Loslassen. Fertig.", sub, muted, 72, 54);
+            e.Graphics.DrawString("Sprechen. Loslassen. Fertig.", sub, muted, Px(72), Px(54));
         };
 
         var items = new (string Key, string Icon, string Text)[]
@@ -231,6 +334,7 @@ internal sealed class MainWindow : Form
             ("styles", "✍", "Stile & Befehle"),
             ("npu", "⚡", "NPU (Snapdragon)"),
             ("open", "👂", "Offener Modus"),
+            ("file", "🎵", "Audiodatei"),
             ("general", "⚙", "Allgemein"),
             ("history", "🕘", "Verlauf"),
             ("info", "ℹ", "Info"),
@@ -239,7 +343,7 @@ internal sealed class MainWindow : Form
         // Dock=Top stacks in reverse order of adding.
         foreach (var (key, icon, text) in Enumerable.Reverse(items))
         {
-            var button = new NavButton(icon, text);
+            var button = new NavButton(icon, text) { TabIndex = Array.FindIndex(items, x => x.Key == key) };
             button.Click += (_, _) => Navigate(key);
             sidebar.Controls.Add(button);
             _nav.Add((button, key));
@@ -249,7 +353,7 @@ internal sealed class MainWindow : Form
 
         var version = Theme.MakeLabel("v" + AppVersion, Theme.Small, Theme.SidebarText);
         version.Dock = DockStyle.Bottom;
-        version.Padding = new Padding(22, 0, 0, 14);
+        version.Padding = Pad(22, 0, 0, 14);
         sidebar.Controls.Add(version);
 
         var save = Theme.Primary("Speichern", (_, _) => Save());
@@ -290,7 +394,7 @@ internal sealed class MainWindow : Form
         };
         root.Controls.Add(Theme.MakeLabel(title, Theme.Title));
         var sub = Theme.MakeLabel(subtitle, Theme.Body, Theme.Muted, CardWidth);
-        sub.Margin = new Padding(0, 0, 0, 18);
+        sub.Margin = Pad(0, 0, 0, 18);
         root.Controls.Add(sub);
         return root;
     }
@@ -310,6 +414,7 @@ internal sealed class MainWindow : Form
         _pages["styles"] = BuildStyles;
         _pages["npu"] = BuildNpu;
         _pages["open"] = BuildOpenMode;
+        _pages["file"] = BuildFile;
         _pages["general"] = BuildGeneral;
         _pages["history"] = BuildHistory;
         _pages["info"] = BuildInfo;
@@ -321,7 +426,7 @@ internal sealed class MainWindow : Form
     {
         var root = PageRoot("Übersicht", "Alles läuft im Hintergrund. Diktieren geht in jedem Programm per Hotkey.");
 
-        var status = new Card(width: CardWidth);
+        var status = new Card(CardWidth);
         var line = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.Card };
         line.Controls.Add(_homeDot);
         line.Controls.Add(_homeState);
@@ -334,34 +439,38 @@ internal sealed class MainWindow : Form
         _homeStylePicker.SelectedIndexChanged += OnHomeStyleChanged;
         status.Row("Stil", _homeStylePicker, Hint("Schnellwechsel: " + DisplayHotkey(_app.Config.Hotkeys.CycleStyle)));
         var actions = ButtonRow(_homeDictate, _homeOpen);
-        actions.Margin = new Padding(0, 10, 0, 0);
+        actions.Margin = Pad(0, 10, 0, 0);
         status.Add(actions);
         root.Controls.Add(status);
 
-        if (_app.UpdateInfo is { } update)
+        _homeFailed = new Card(CardWidth, "Nicht erkannte Aufnahmen");
+        _homeFailed.Add(_homeFailedText);
+        _homeFailed.Add(ButtonRow(
+            Theme.Primary("Erneut senden", async (_, _) => await _app.RetryFailedAsync()),
+            Theme.Secondary("Verwerfen", (_, _) => _app.DiscardFailed())));
+        root.Controls.Add(_homeFailed);
+
+        if (_app.UpdateInfo is not null)
         {
-            var card = new Card("Update verfügbar", update, CardWidth);
+            var card = new Card(CardWidth, "Update");
+            card.Add(_homeUpdateText);
             card.Add(_app.UpdateAvailable
                 ? Theme.Primary("Jetzt aktualisieren", async (_, _) => await _app.InstallUpdateAsync())
-                : Theme.Primary("Zur Download-Seite", (_, _) => OpenUrl(_app.UpdateUrl ?? "https://github.com/Strugglechen1337/TalkDrop/releases")));
+                : Theme.Secondary("Zur Download-Seite", (_, _) => OpenUrl(_app.UpdateUrl ?? "https://github.com/Strugglechen1337/TalkDrop/releases")));
             root.Controls.Add(card);
         }
 
-        var keys = new Card("Hotkeys", "Funktionieren global in jeder Anwendung.", CardWidth);
-        AddHotkeyLine(keys, "Diktat", _app.Config.Hotkey, _app.Config.Mode == RecordingModes.Toggle ? "drücken = Start/Stopp" : "halten und sprechen");
-        AddHotkeyLine(keys, "Offener Modus", _app.Config.Hotkeys.OpenMode, "hört dauerhaft zu");
-        AddHotkeyLine(keys, "Abbrechen", _app.Config.Hotkeys.Cancel, "verwirft die Aufnahme");
-        AddHotkeyLine(keys, "Letzten Text einfügen", _app.Config.Hotkeys.PasteLast, string.Empty);
-        AddHotkeyLine(keys, "Engine wechseln", _app.Config.Hotkeys.CycleEngine, "NPU → OpenAI → Gemini");
-        AddHotkeyLine(keys, "Stil wechseln", _app.Config.Hotkeys.CycleStyle, "Normal → Korrigiert → Ticket …");
-        AddHotkeyLine(keys, "Auswahl umformulieren", _app.Config.Hotkeys.RewriteSelection, "markierten Text mit Stil korrigieren");
-        AddHotkeyLine(keys, "Fenster öffnen", _app.Config.Hotkeys.ShowWindow, string.Empty);
-        keys.Add(Theme.Secondary("Hotkeys ändern", (_, _) => Navigate("hotkeys")));
-        root.Controls.Add(keys);
-
-        var recent = new Card("Zuletzt diktiert", "Nur im Arbeitsspeicher – wird nie auf die Festplatte geschrieben.", CardWidth);
+        var recent = new Card(CardWidth, "Zuletzt diktiert", "Anklicken kopiert den Text. Er liegt nur im Arbeitsspeicher, nie auf der Festplatte.");
         recent.Add(_homeHistory);
         root.Controls.Add(recent);
+
+        var keys = new Card(CardWidth, "Wichtige Hotkeys", "Funktionieren in jedem Programm.");
+        AddHotkeyLine(keys, "Diktat", _app.Config.Hotkey, _app.Config.Mode == RecordingModes.Toggle ? "drücken = Start/Stopp" : "halten und sprechen");
+        AddHotkeyLine(keys, "Offener Modus", _app.Config.Hotkeys.OpenMode, "hört dauerhaft zu");
+        AddHotkeyLine(keys, "Letzten Text einfügen", _app.Config.Hotkeys.PasteLast, string.Empty);
+        AddHotkeyLine(keys, "Text umformulieren", _app.Config.Hotkeys.RewriteSelection, "vorher Text markieren");
+        keys.Add(Theme.Secondary("Alle Hotkeys", (_, _) => Navigate("hotkeys")));
+        root.Controls.Add(keys);
         return root;
     }
 
@@ -370,7 +479,7 @@ internal sealed class MainWindow : Form
         var text = HotkeyDefinition.TryParse(combo, out var hk, out _) ? hk.ToDisplayString() : "– aus –";
         var chip = Theme.MakeLabel(text, Theme.BodyBold, Theme.Accent);
         chip.AutoSize = false;
-        chip.Size = new Size(210, 28);
+        chip.Size = Px(210, 28);
         chip.TextAlign = ContentAlignment.MiddleLeft;
         card.Row(caption, chip, Hint(hint));
     }
@@ -379,13 +488,13 @@ internal sealed class MainWindow : Form
     {
         var root = PageRoot("Hotkeys", "In ein Feld klicken und die gewünschte Kombination drücken. Rücktaste/Entf = deaktivieren.");
 
-        var dictate = new Card("Diktat", "Der wichtigste Hotkey. Der Text wird dort eingefügt, wo der Cursor steht.", CardWidth);
+        var dictate = new Card(CardWidth, "Diktat", "Der wichtigste Hotkey. Der Text wird dort eingefügt, wo der Cursor steht.");
         dictate.Row("Tastenkombination", _hkDictate);
         dictate.Add(_modePtt);
         dictate.Add(_modeToggle);
         root.Controls.Add(dictate);
 
-        var more = new Card("Weitere Aktionen", null, CardWidth);
+        var more = new Card(CardWidth, "Weitere Aktionen");
         more.Row("Offener Modus", _hkOpen, Hint("an/aus – hört dauerhaft zu"));
         more.Row("Abbrechen", _hkCancel, Hint("nur während Aufnahme aktiv"));
         more.Row("Letzten Text einfügen", _hkPaste);
@@ -410,10 +519,10 @@ internal sealed class MainWindow : Form
 
         if (_app.HotkeyErrors.Count > 0)
         {
-            var errors = new Card("Konflikte", null, CardWidth);
+            var errors = new Card(CardWidth, "Konflikte");
             foreach (var error in _app.HotkeyErrors)
             {
-                errors.Add(Theme.MakeLabel("⚠ " + error, Theme.Body, Theme.Danger, CardWidth - 60));
+                errors.Add(Theme.MakeLabel("⚠ " + error, Theme.Body, Theme.Danger, CardWidth - Px(60)));
             }
 
             root.Controls.Add(errors);
@@ -426,31 +535,31 @@ internal sealed class MainWindow : Form
     {
         var root = PageRoot("Engines & API-Keys", "Wähle, wo gesprochen in Text umgewandelt wird. Keys werden mit Windows-DPAPI verschlüsselt gespeichert.");
 
-        var choose = new Card("Aktive Engine", "Wechsel jederzeit auch per Hotkey oder Tray-Menü.", CardWidth);
+        var choose = new Card(CardWidth, "Aktive Engine", "Wechsel jederzeit auch per Hotkey oder Tray-Menü.");
         choose.Add(_engNpu);
         choose.Add(_engOpenAi);
         choose.Add(_engGemini);
-        choose.Row("Sprache", _language, Hint("ISO-Code, z. B. de, en, fr"));
+        choose.Row("Gesprochene Sprache", _language);
         root.Controls.Add(choose);
 
-        var openAi = new Card("OpenAI", "Transkription über /v1/audio/transcriptions. Key unter platform.openai.com.", CardWidth);
+        var openAi = new Card(CardWidth, "OpenAI", "Transkription über /v1/audio/transcriptions. Key unter platform.openai.com.");
         openAi.Row("Modell", _openAiModel);
         openAi.Row("API-Key", _openAiKey, Theme.Secondary("Testen", async (_, _) => await TestKeyAsync(EngineIds.OpenAi, _openAiKey, _openAiTest)));
         openAi.Add(_openAiTest);
         root.Controls.Add(openAi);
 
-        var gemini = new Card("Google Gemini", "generateContent mit Audio. Key unter aistudio.google.com.", CardWidth);
+        var gemini = new Card(CardWidth, "Google Gemini", "generateContent mit Audio. Key unter aistudio.google.com.");
         gemini.Row("Modell", _geminiModel);
         gemini.Row("API-Key", _geminiKey, Theme.Secondary("Testen", async (_, _) => await TestKeyAsync(EngineIds.Gemini, _geminiKey, _geminiTest)));
         gemini.Add(_geminiTest);
         root.Controls.Add(gemini);
 
-        var claude = new Card("Anthropic Claude (nur für Diktat-Stile)", "Kein Audio-Upload – nur für Stile wie „Korrigiert“, „E-Mail“ oder „Ticket“ in Kombination mit NPU/Cloud. Key unter console.anthropic.com.", CardWidth);
+        var claude = new Card(CardWidth, "Anthropic Claude (nur für Diktat-Stile)", "Kein Audio-Upload – nur für Stile wie „Korrigiert“, „E-Mail“ oder „Ticket“ in Kombination mit NPU/Cloud. Key unter console.anthropic.com.");
         claude.Row("API-Key", _claudeKey, Theme.Secondary("Testen", async (_, _) => await TestKeyAsync(EngineIds.Claude, _claudeKey, _claudeTest)));
         claude.Add(_claudeTest);
         root.Controls.Add(claude);
 
-        var vocab = new Card("Vokabular", "Ein Begriff pro Zeile. Hilft allen Engines bei der Schreibweise von Fachbegriffen.", CardWidth);
+        var vocab = new Card(CardWidth, "Vokabular", "Ein Begriff pro Zeile. Hilft allen Engines bei der Schreibweise von Fachbegriffen.");
         vocab.Add(_vocabulary);
         root.Controls.Add(vocab);
         return root;
@@ -460,7 +569,7 @@ internal sealed class MainWindow : Form
     {
         var root = PageRoot("Stile & Befehle", "Ein Stil korrigiert oder formt das Diktat per KI um – von „Korrigiert“ (nur Fehler und Füllwörter) bis zum Ticket-Eintrag. Wechsel per Hotkey – das Overlay zeigt den aktiven Stil.");
 
-        var styles = new Card("Aktiver Stil", "„Normal“ fügt den erkannten Text direkt ein. Alle anderen Stile senden den Text (nicht das Audio) an das gewählte Sprachmodell.", CardWidth);
+        var styles = new Card(CardWidth, "Aktiver Stil", "„Normal“ fügt den erkannten Text direkt ein. Alle anderen Stile senden den Text (nicht das Audio) an das gewählte Sprachmodell.");
         foreach (var radio in _styleRadios)
         {
             styles.Add(radio);
@@ -472,30 +581,98 @@ internal sealed class MainWindow : Form
         styles.Row("Standard-Stil", _ppDefaultStyle, Hint("zu diesem Stil wird zurückgewechselt"));
         root.Controls.Add(styles);
 
-        var provider = new Card("Sprachmodell für Stile", "Nutzt den API-Key des jeweiligen Anbieters (Seite „Engines & API-Keys“).", CardWidth);
+        var provider = new Card(CardWidth, "Sprachmodell für Stile", "Nutzt den API-Key des jeweiligen Anbieters (Seite „Engines & API-Keys“).");
         provider.Row("Anbieter", _ppProvider);
-        provider.Row("OpenAI-Modell", _ppOpenAiModel);
-        provider.Row("Gemini-Modell", _ppGeminiModel);
-        provider.Row("Claude-Modell", _ppClaudeModel);
+        _modelRows[0] = provider.Row("Modell", _ppOpenAiModel);
+        _modelRows[1] = provider.Row("Modell", _ppGeminiModel);
+        _modelRows[2] = provider.Row("Modell", _ppClaudeModel);
+        ShowModelRow();
         root.Controls.Add(provider);
 
-        var commands = new Card("Sprachbefehle", "Werden lokal umgesetzt, auch ohne Stil.", CardWidth);
+        var apps = new Card(CardWidth, "Stil je Programm", "In diesen Programmen gilt automatisch ein eigener Stil, z. B. E-Mail in Outlook. Wechselst du den Stil von Hand, geht deine Wahl beim nächsten Diktat vor.");
+        apps.Row("Programm", _styleApp);
+        _styleForApp.SelectedIndex = Math.Max(0, _styleForApp.SelectedIndex);
+        apps.Row("Stil", _styleForApp, Theme.Secondary("Hinzufügen", (_, _) => AddAppStyle()));
+        apps.Add(_appStyles);
+        root.Controls.Add(apps);
+
+        var replace = new Card(CardWidth, "Ersetzungen & Textbausteine", "Eine Zeile pro Eintrag: gesprochen = geschrieben. Für eine neue Zeile \\n schreiben. Wird lokal umgesetzt, in allen Engines.");
+        replace.Add(_replacements);
+        replace.Add(Theme.MakeLabel("Beispiele:\nNetz Skaler = NetScaler\nBaustein Gruß = Viele Grüße\\nMax Mustermann", Theme.Small, Theme.Muted, CardWidth - Px(60)));
+        root.Controls.Add(replace);
+
+        var commands = new Card(CardWidth, "Sprachbefehle", "Werden lokal umgesetzt, auch ohne Stil.");
         commands.Add(_vcEnabled);
         commands.Add(_vcPunct);
-        commands.Add(Theme.MakeLabel("Beispiel: „Hallo Team neuer Absatz der Server läuft wieder“ →\nHallo Team\n\nDer Server läuft wieder", Theme.Small, Theme.Muted, CardWidth - 60));
+        commands.Add(Theme.MakeLabel("Beispiel: „Hallo Team neuer Absatz der Server läuft wieder“ →\nHallo Team\n\nDer Server läuft wieder", Theme.Small, Theme.Muted, CardWidth - Px(60)));
         root.Controls.Add(commands);
         return root;
     }
+
+    private void ShowModelRow()
+    {
+        for (var i = 0; i < _modelRows.Length; i++)
+        {
+            if (_modelRows[i] is { } row)
+            {
+                row.Visible = i == Math.Max(0, _ppProvider.SelectedIndex);
+            }
+        }
+    }
+
+    /// <summary>Offers the programs that have a window right now, so nobody has to know process names.</summary>
+    private void FillRunningApps()
+    {
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.Id != Environment.ProcessId && process.MainWindowHandle != IntPtr.Zero)
+                    {
+                        names.Add(process.ProcessName);
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    // ended in the meantime or not ours
+                }
+            }
+        }
+
+        var selected = _styleApp.SelectedItem as string;
+        _styleApp.Items.Clear();
+        _styleApp.Items.AddRange([.. names]);
+        _styleApp.SelectedItem = selected;
+    }
+
+    private void AddAppStyle()
+    {
+        if (_styleApp.SelectedItem is not string app)
+        {
+            ShowSaveError("Bitte zuerst ein laufendes Programm auswählen.");
+            return;
+        }
+
+        var others = EntryLines(_appStyles).Where(l => !(AppStyles.TryParse(l, out var name, out _) && string.Equals(name, app, StringComparison.OrdinalIgnoreCase)));
+        _appStyles.Lines = [.. others, AppStyles.Format(app, DictationStyles.All[Math.Max(0, _styleForApp.SelectedIndex)])];
+        _saveStatus.ForeColor = Theme.Muted;
+        _saveStatus.Text = "Noch nicht gespeichert.";
+    }
+
+    private static List<string> EntryLines(TextBox box) => box.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
 
     private Control BuildNpu()
     {
         var root = PageRoot("NPU (Snapdragon)", "Whisper läuft lokal auf der Hexagon-NPU. Keine Cloud, kein Datenabfluss. Die Modelle sind für den Snapdragon X2 Elite gebaut.");
 
-        var status = new Card("Modell", null, CardWidth);
-        _npuVariant.Width = 300;
+        var status = new Card(CardWidth, "Modell");
+        _npuVariant.Width = Px(300);
         _npuVariant.SelectedIndexChanged -= OnNpuVariantChanged;
         _npuVariant.SelectedIndexChanged += OnNpuVariantChanged;
-        _npuVariantHint.Margin = new Padding(0, 9, 0, 0);
+        _npuVariantHint.Margin = Pad(0, 9, 0, 0);
         UpdateNpuVariantHint();
         status.Row("Variante", _npuVariant, _npuVariantHint);
         status.Add(_npuStatus);
@@ -508,16 +685,19 @@ internal sealed class MainWindow : Form
                 _app.OpenFolder(dir);
             })));
         status.Add(_npuProgress);
-        status.Add(Theme.MakeLabel("Erst Variante wählen und speichern, dann herunterladen. Kein Internetzugriff auf Qualcomm? ZIP im Browser laden und in den Modellordner legen – TalkDrop entpackt es selbst.", Theme.Small, Theme.Muted, CardWidth - 60));
+        status.Add(Theme.MakeLabel("Erst Variante wählen und speichern, dann herunterladen. Kein Internetzugriff auf Qualcomm? ZIP im Browser laden und in den Modellordner legen – TalkDrop entpackt es selbst.", Theme.Small, Theme.Muted, CardWidth - Px(60)));
         root.Controls.Add(status);
 
-        var perf = new Card("Leistung", null, CardWidth);
-        perf.Row("Performance-Modus", _npuPerf);
-        perf.Add(_npuPreload);
-        perf.Add(_npuShared);
+        var perf = new Card(CardWidth, "Verhalten");
         perf.Add(_npuPreview);
         perf.Add(_npuPrompt);
+        perf.Add(_npuPreload);
         root.Controls.Add(perf);
+
+        var advanced = new Card(CardWidth);
+        advanced.Row("Performance-Modus", _npuPerf);
+        advanced.Add(_npuShared);
+        root.Controls.Add(advanced.Collapse("Erweitert"));
         return root;
     }
 
@@ -525,16 +705,20 @@ internal sealed class MainWindow : Form
     {
         var root = PageRoot("Offener Modus", "Einmal per Hotkey starten – TalkDrop hört zu und fügt nach jeder Sprechpause den Text ein. Nochmal drücken oder Esc beendet.");
 
-        var card = new Card("Pausen-Erkennung", null, CardWidth);
-        card.Add(_openSilero);
-        card.Row("Pause bis Einfügen", _openSilence, Hint("ms"));
-        card.Row("Mindest-Sprechdauer", _openMinSpeech, Hint("ms – kürzere Geräusche werden ignoriert"));
-        card.Row("Max. Satzlänge", _openMaxSeg, Hint("Sekunden"));
+        var card = new Card(CardWidth, "Zuhören");
+        card.Row("Pause bis Einfügen", _openSilence, Hint("Millisekunden (1000 = 1 Sekunde)"));
         card.Row("Automatisch beenden", _openAutoStop, Hint("Minuten ohne Sprache (0 = nie)"));
-        card.Row("Stille-Schwelle", _silenceThreshold, Hint("RMS – höher bei lauter Umgebung"));
-        card.Add(_openSpace);
+        card.Add(_openCalls);
         card.Add(_openLock);
+        card.Add(_openSpace);
         root.Controls.Add(card);
+
+        var advanced = new Card(CardWidth);
+        advanced.Add(_openSilero);
+        advanced.Row("Mindest-Sprechdauer", _openMinSpeech, Hint("Millisekunden – kürzere Geräusche werden ignoriert"));
+        advanced.Row("Längster Satz", _openMaxSeg, Hint("Sekunden – danach wird auch ohne Pause eingefügt"));
+        advanced.Row("Stille-Schwelle", _silenceThreshold, Hint("Lautstärke – höher bei lauter Umgebung, gilt auch fürs Diktat"));
+        root.Controls.Add(advanced.Collapse("Erweitert"));
         return root;
     }
 
@@ -542,19 +726,19 @@ internal sealed class MainWindow : Form
     {
         var root = PageRoot("Allgemein", "Mikrofon, Einfügen, Darstellung und Datenschutz.");
 
-        var mic = new Card("Mikrofon", null, CardWidth);
+        var mic = new Card(CardWidth, "Mikrofon");
         mic.Row("Gerät", _mic, Theme.Secondary("Testen", async (_, _) => await TestMicrophoneAsync()));
         mic.Row("Pegel", _micLevel);
         root.Controls.Add(mic);
 
-        var insert = new Card("Einfügen", "In Citrix-, RDP- oder VDI-Sitzungen ohne Zwischenablage-Umleitung tippt TalkDrop den Text Zeichen für Zeichen.", CardWidth);
+        var insert = new Card(CardWidth, "Einfügen", "In Citrix-, RDP- oder VDI-Sitzungen ohne Zwischenablage-Umleitung tippt TalkDrop den Text Zeichen für Zeichen.");
         insert.Row("Methode", _insertMode);
         insert.Row("Tippen in Apps", _typeApps);
         insert.Add(Hint("Prozessnamen ohne .exe, kommagetrennt (z. B. wfica32, mstsc, msrdc)"));
         insert.Row("Zeilenumbruch beim Tippen", _typedNewline);
         root.Controls.Add(insert);
 
-        var card = new Card("Verhalten & Darstellung", null, CardWidth);
+        var card = new Card(CardWidth, "Verhalten & Darstellung");
         card.Row("Design", _theme, Theme.Secondary("Overlay testen", (_, _) => _app.PreviewOverlay(SelectedThemeId())));
         card.Add(_overlay);
         card.Add(_sounds);
@@ -563,8 +747,8 @@ internal sealed class MainWindow : Form
         card.Row("Verlauf (Einträge)", _historySize, Hint("nur im Arbeitsspeicher, 0 = aus"));
         root.Controls.Add(card);
 
-        var paths = new Card("Speicherorte & Backup", "Export enthält alle Einstellungen, Hotkeys, Stile und dein Vokabular – niemals deine API-Keys.", CardWidth);
-        paths.Add(Theme.MakeLabel(AppPaths.BaseDir + (AppPaths.IsPortable ? "  (Portable-Modus)" : string.Empty), Theme.Mono, Theme.Text, CardWidth - 60));
+        var paths = new Card(CardWidth, "Speicherorte & Backup", "Export enthält alle Einstellungen, Hotkeys, Stile und dein Vokabular – niemals deine API-Keys.");
+        paths.Add(Theme.MakeLabel(AppPaths.BaseDir + (AppPaths.IsPortable ? "  (Portable-Modus)" : string.Empty), Theme.Mono, Theme.Text, CardWidth - Px(60)));
         paths.Add(ButtonRow(
             Theme.Secondary("Ordner öffnen", (_, _) => _app.OpenFolder(AppPaths.BaseDir)),
             Theme.Secondary("Logs öffnen", (_, _) =>
@@ -581,13 +765,19 @@ internal sealed class MainWindow : Form
     private Control BuildHistory()
     {
         var root = PageRoot("Verlauf", "Doppelklick kopiert den eingefügten Text. Rechtsklick oder Button kopiert auf Wunsch den Original-NPU-Text.");
-        var card = new Card(width: CardWidth);
+        var card = new Card(CardWidth);
 
         _historyList.Columns.Clear();
-        _historyList.Columns.Add("Zeit", 68);
-        _historyList.Columns.Add("Engine / Stil", 130);
-        _historyList.Columns.Add("Dauer", 62);
-        _historyList.Columns.Add("Text", CardWidth - 44 - 270);
+        _historyList.Columns.Add("Zeit", Px(68));
+        _historyList.Columns.Add("Engine / Stil", Px(130));
+        _historyList.Columns.Add("Dauer", Px(62));
+        _historyList.Columns.Add("Text");
+        FitHistoryText();
+        _historyList.OwnerDraw = true; // the system header stays white in the dark designs
+        _historyList.DrawColumnHeader -= OnDrawHistoryHeader;
+        _historyList.DrawColumnHeader += OnDrawHistoryHeader;
+        _historyList.DrawItem -= OnDrawHistoryItem;
+        _historyList.DrawItem += OnDrawHistoryItem;
         _historyList.DoubleClick -= OnHistoryCopy;
         _historyList.DoubleClick += OnHistoryCopy;
 
@@ -605,14 +795,85 @@ internal sealed class MainWindow : Form
         return root;
     }
 
+    private void OnDrawHistoryItem(object? sender, DrawListViewItemEventArgs e) => e.DrawDefault = true;
+
+    private void OnDrawHistoryHeader(object? sender, DrawListViewColumnHeaderEventArgs e)
+    {
+        using var back = new SolidBrush(Theme.Background);
+        e.Graphics.FillRectangle(back, e.Bounds);
+        TextRenderer.DrawText(e.Graphics, e.Header?.Text, Theme.Small, Rectangle.Inflate(e.Bounds, -Px(6), 0), Theme.Muted,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+    }
+
+    private Control BuildFile()
+    {
+        var root = PageRoot("Audiodatei", "Sprachmemos, Mitschnitte oder Videos in Text umwandeln: MP3, M4A, WAV, WMA oder MP4.");
+        var card = new Card(CardWidth);
+        card.Add(ButtonRow(_fileChoose, _fileCancel));
+        card.Add(_fileStatus);
+        card.Add(_fileText);
+        card.Add(ButtonRow(_fileCopy, _fileSave));
+        root.Controls.Add(card);
+        return root;
+    }
+
+    private void RefreshFilePage()
+    {
+        var cloud = _app.Config.Engine != EngineIds.Npu;
+        _fileChoose.Enabled = !_app.FileBusy;
+        _fileCancel.Visible = _app.FileBusy;
+        _fileStatus.Text = _app.FileStatus.Length > 0
+            ? _app.FileStatus
+            : cloud
+                ? $"Aktive Engine: {TrayApplicationContext.EngineLabel(_app.Config.Engine)}. Der Ton der Datei wird dorthin hochgeladen."
+                : "Aktive Engine: NPU. Die Datei bleibt auf deinem Gerät.";
+        if (_fileText.Text != _app.FileText.ReplaceLineEndings())
+        {
+            _fileText.Text = _app.FileText.ReplaceLineEndings();
+        }
+
+        _fileCopy.Enabled = _fileSave.Enabled = _app.FileText.Length > 0;
+    }
+
+    private async Task ChooseFileAsync()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Audiodatei auswählen",
+            Filter = "Audio und Video|*.mp3;*.m4a;*.wav;*.wma;*.aac;*.flac;*.mp4;*.mov;*.wmv|Alle Dateien|*.*",
+        };
+        if (dialog.ShowDialog(this) == DialogResult.OK)
+        {
+            await _app.TranscribeFileAsync(dialog.FileName);
+        }
+    }
+
+    private void SaveFileText()
+    {
+        using var dialog = new SaveFileDialog { Title = "Text speichern", Filter = "Textdatei|*.txt", FileName = "Transkript.txt" };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            File.WriteAllText(dialog.FileName, _app.FileText);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Speichern fehlgeschlagen: " + ex.Message, "TalkDrop", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
     private Control BuildInfo()
     {
         var root = PageRoot("Info", "Open Source unter MIT-Lizenz. Beiträge willkommen!");
-        var card = new Card("TalkDrop " + AppVersion, null, CardWidth);
+        var card = new Card(CardWidth, "TalkDrop " + AppVersion);
         _infoUpdateLabel.Text = _app.UpdateInfo ?? "Du nutzt die aktuelle Version.";
         card.Add(_infoUpdateLabel);
-        card.Add(Theme.MakeLabel("Portable Diktier-App für Windows. Whisper lokal auf der Snapdragon-NPU oder per OpenAI/Gemini – ohne Admin-Rechte.", Theme.Body, Theme.Text, CardWidth - 60));
-        card.Add(Theme.MakeLabel($"Laufzeit: .NET {Environment.Version} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · {Environment.OSVersion.VersionString}", Theme.Small, Theme.Muted, CardWidth - 60));
+        card.Add(Theme.MakeLabel("Portable Diktier-App für Windows. Whisper lokal auf der Snapdragon-NPU oder per OpenAI/Gemini – ohne Admin-Rechte.", Theme.Body, Theme.Text, CardWidth - Px(60)));
+        card.Add(Theme.MakeLabel($"Laufzeit: .NET {Environment.Version} · {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} · {Environment.OSVersion.VersionString}", Theme.Small, Theme.Muted, CardWidth - Px(60)));
 
         _installUpdateBtn = Theme.Primary("Jetzt aktualisieren", async (_, _) => await _app.InstallUpdateAsync());
         _installUpdateBtn.Visible = _app.UpdateAvailable;
@@ -628,8 +889,8 @@ internal sealed class MainWindow : Form
             Theme.Secondary("GitHub öffnen", (_, _) => OpenUrl("https://github.com/Strugglechen1337/TalkDrop"))));
         root.Controls.Add(card);
 
-        var credits = new Card("Danksagungen", null, CardWidth);
-        credits.Add(Theme.MakeLabel("OpenAI Whisper (MIT) · Silero VAD (MIT) · ONNX Runtime + QNN Execution Provider (MIT) · Qualcomm AI Hub Models", Theme.Small, Theme.Muted, CardWidth - 60));
+        var credits = new Card(CardWidth, "Danksagungen");
+        credits.Add(Theme.MakeLabel("OpenAI Whisper (MIT) · Silero VAD (MIT) · ONNX Runtime + QNN Execution Provider (MIT) · Qualcomm AI Hub Models", Theme.Small, Theme.Muted, CardWidth - Px(60)));
         root.Controls.Add(credits);
         return root;
     }
@@ -637,7 +898,7 @@ internal sealed class MainWindow : Form
     private static Label Hint(string text)
     {
         var label = Theme.MakeLabel(text, Theme.Small, Theme.Muted);
-        label.Margin = new Padding(0, 9, 0, 0);
+        label.Margin = Pad(0, 0, 0, 0);
         return label;
     }
 
@@ -661,6 +922,12 @@ internal sealed class MainWindow : Form
 
     private void RefreshLive()
     {
+        if (_built.TryGetValue(_current, out var shown) && shown.Key != PageKey(_current))
+        {
+            Navigate(_current); // comes back here
+            return;
+        }
+
         var state = _app.State;
         _homeDot.DotColor = Theme.StateColor(state);
         _homeState.Text = state switch
@@ -693,18 +960,32 @@ internal sealed class MainWindow : Form
 
         _syncingHomePickers = false;
 
-        _engNpu.Checked = engineIdx == 0;
-        _engOpenAi.Checked = engineIdx == 1;
-        _engGemini.Checked = engineIdx == 2;
-
-        for (var i = 0; i < _styleRadios.Length; i++)
+        // Only follow changes from outside (hotkey, tray): otherwise a choice that is not saved yet would jump back.
+        if (_shownEngine != _app.Config.Engine)
         {
-            _styleRadios[i].Checked = i == styleIdx;
+            _shownEngine = _app.Config.Engine;
+            _engNpu.Checked = engineIdx == 0;
+            _engOpenAi.Checked = engineIdx == 1;
+            _engGemini.Checked = engineIdx == 2;
         }
 
-        _homeStyle.Text = _app.Config.PostProcess.Style == DictationStyles.Normal
-            ? string.Empty
-            : $"✍ Stil: {DictationStyles.Label(_app.Config.PostProcess.Style)}";
+        if (_shownStyle != _app.Config.PostProcess.Style)
+        {
+            _shownStyle = _app.Config.PostProcess.Style;
+            for (var i = 0; i < _styleRadios.Length; i++)
+            {
+                _styleRadios[i].Checked = i == styleIdx;
+            }
+        }
+
+        if (_homeFailed is not null)
+        {
+            _homeFailed.Visible = _app.FailedCount > 0;
+        }
+
+        _homeFailedText.Text = (_app.FailedCount == 1 ? "Eine Aufnahme wartet" : $"{_app.FailedCount} Aufnahmen warten")
+            + $" noch, bis du TalkDrop beendest. Nach dem erneuten Senden fügt {DisplayHotkey(_app.Config.Hotkeys.PasteLast)} den Text ein.";
+        _homeUpdateText.Text = _app.UpdateInfo ?? string.Empty;
         _homeDictate.Text = state == AppState.Recording ? "⏹  Diktat stoppen" : "🎙  Diktat starten";
         _homeOpen.Text = _app.OpenModeActive ? "⏹  Offenen Modus beenden" : "👂  Offener Modus";
         _npuStatus.Text = _app.NpuStatus;
@@ -720,17 +1001,50 @@ internal sealed class MainWindow : Form
             _checkUpdateBtn.Enabled = !_app.UpdateBusy;
         }
 
-        _homeHistory.SuspendLayout();
-        _homeHistory.Controls.Clear();
-        var recent = _app.History.Take(4).ToList();
-        if (recent.Count == 0)
+        RefreshFilePage();
+        if (_shownHistory is null || !_shownHistory.SequenceEqual(_app.History, ReferenceEqualityComparer.Instance))
         {
-            _homeHistory.Controls.Add(Theme.MakeLabel("Noch nichts diktiert. Probier’s aus: " + DisplayHotkey(_app.Config.Hotkey), Theme.Body, Theme.Muted, CardWidth - 60));
+            _shownHistory = [.. _app.History];
+            ShowHistory();
+        }
+    }
+
+    private void ShowHistory()
+    {
+        _homeHistory.SuspendLayout();
+        var outdated = _homeHistory.Controls.Cast<Control>().ToArray();
+        _homeHistory.Controls.Clear();
+        foreach (var control in outdated)
+        {
+            control.Dispose();
         }
 
-        foreach (var entry in recent)
+        if (_app.History.Count == 0)
         {
-            _homeHistory.Controls.Add(Theme.MakeLabel($"{entry.Time:HH:mm}  ·  {entry.Text}", Theme.Body, Theme.Text, CardWidth - 60));
+            _homeHistory.Controls.Add(Theme.MakeLabel("Noch nichts diktiert. Probier’s aus: " + DisplayHotkey(_app.Config.Hotkey), Theme.Body, Theme.Muted, CardWidth - Px(60)));
+        }
+
+        foreach (var entry in _app.History.Take(4))
+        {
+            var text = entry.Text.ReplaceLineEndings(" ");
+            var label = Theme.MakeLabel($"{entry.Time:HH:mm}  ·  {(text.Length > 180 ? text[..180] + " …" : text)}", Theme.Body, Theme.Text, CardWidth - Px(60));
+            label.Cursor = Cursors.Hand;
+            label.Click += async (_, _) =>
+            {
+                if (!CopyText(entry.Text))
+                {
+                    return;
+                }
+
+                var (shown, color) = (label.Text, label.ForeColor);
+                (label.Text, label.ForeColor) = ("✓ Kopiert", Theme.Success);
+                await Task.Delay(900);
+                if (!label.IsDisposed)
+                {
+                    (label.Text, label.ForeColor) = (shown, color);
+                }
+            };
+            _homeHistory.Controls.Add(label);
         }
 
         _homeHistory.ResumeLayout();
@@ -739,11 +1053,35 @@ internal sealed class MainWindow : Form
         _historyList.Items.Clear();
         foreach (var entry in _app.History)
         {
-            var item = new ListViewItem(new[] { entry.Time.ToString("HH:mm:ss"), entry.Engine, $"{entry.ProcessingSeconds:F1} s", entry.Text }) { Tag = entry };
-            _historyList.Items.Add(item);
+            _historyList.Items.Add(new ListViewItem(new[] { entry.Time.ToString("HH:mm:ss"), entry.Engine, $"{entry.ProcessingSeconds:F1} s", entry.Text }) { Tag = entry });
         }
 
         _historyList.EndUpdate();
+        FitHistoryText();
+    }
+
+    /// <summary>The text column fills the rest: Windows paints a gap next to the header white, even in the dark designs.</summary>
+    private void FitHistoryText()
+    {
+        if (_historyList.Columns.Count == 4)
+        {
+            _historyList.Columns[3].Width = _historyList.ClientSize.Width - Px(68) - Px(130) - Px(62);
+        }
+    }
+
+    /// <summary>False if another program blocks the clipboard.</summary>
+    private static bool CopyText(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            return true;
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.ExternalException or ArgumentNullException)
+        {
+            Log.Warn($"Copy failed: {ex.Message}");
+            return false;
+        }
     }
 
     private string SelectedThemeId() => _theme.SelectedIndex switch
@@ -874,7 +1212,7 @@ internal sealed class MainWindow : Form
     {
         if (_historyList.SelectedItems.Count > 0 && _historyList.SelectedItems[0].Tag is HistoryEntry entry)
         {
-            Clipboard.SetText(entry.Text);
+            CopyText(entry.Text);
         }
     }
 
@@ -882,7 +1220,7 @@ internal sealed class MainWindow : Form
     {
         if (_historyList.SelectedItems.Count > 0 && _historyList.SelectedItems[0].Tag is HistoryEntry entry)
         {
-            Clipboard.SetText(entry.RawText ?? entry.Text);
+            CopyText(entry.RawText ?? entry.Text);
         }
     }
 
@@ -905,7 +1243,17 @@ internal sealed class MainWindow : Form
         _engNpu.Checked = c.Engine == EngineIds.Npu;
         _engOpenAi.Checked = c.Engine == EngineIds.OpenAi;
         _engGemini.Checked = c.Engine == EngineIds.Gemini;
-        _language.Text = c.Language;
+        _shownEngine = c.Engine;
+        _shownStyle = c.PostProcess.Style;
+        var language = Array.FindIndex(Languages, l => string.Equals(l.Code, c.Language, StringComparison.OrdinalIgnoreCase));
+        if (language < 0)
+        {
+            // Set by hand in config.json: keep it selectable.
+            language = _language.FindStringExact(c.Language);
+            language = language >= 0 ? language : _language.Items.Add(c.Language);
+        }
+
+        _language.SelectedIndex = language;
         _openAiModel.Text = c.OpenAi.Model;
         _geminiModel.Text = c.Gemini.Model;
         _openAiKey.Text = string.Empty;
@@ -935,6 +1283,8 @@ internal sealed class MainWindow : Form
         _ppResetAfterUse.Checked = c.PostProcess.ResetToDefaultAfterUse;
         var defaultIdx = Array.IndexOf(DictationStyles.All, c.PostProcess.DefaultStyle);
         _ppDefaultStyle.SelectedIndex = defaultIdx >= 0 ? defaultIdx : Array.IndexOf(DictationStyles.All, DictationStyles.Corrected);
+        _replacements.Lines = [.. c.Replacements];
+        _appStyles.Lines = [.. c.PostProcess.AppStyles];
         _vcEnabled.Checked = c.VoiceCommands.Enabled;
         _vcPunct.Checked = c.VoiceCommands.SpokenPunctuation;
 
@@ -954,6 +1304,7 @@ internal sealed class MainWindow : Form
         _openSpace.Checked = c.OpenMode.AddSpace;
         _openSilero.Checked = c.OpenMode.UseSileroVad;
         _openLock.Checked = c.OpenMode.StopOnLock;
+        _openCalls.Checked = c.OpenMode.PauseInCalls;
 
         _mic.Items.Clear();
         _mic.Items.Add("Windows-Standard");
@@ -1034,6 +1385,44 @@ internal sealed class MainWindow : Form
             return;
         }
 
+        var appStyles = EntryLines(_appStyles);
+        if (appStyles.Find(l => !AppStyles.TryParse(l, out _, out _)) is { } unknown)
+        {
+            ShowSaveError($"Stil je Programm: „{unknown}“ ist unklar. Richtig wäre z. B.: outlook = E-Mail");
+            return;
+        }
+
+        var replacements = EntryLines(_replacements);
+        if (replacements.Find(l => Replacements.Parse([l]).Count == 0) is { } incomplete)
+        {
+            ShowSaveError($"Ersetzungen: In „{incomplete}“ fehlt das Gleichheitszeichen oder das gesprochene Wort.");
+            return;
+        }
+
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(_openAiKey.Text))
+            {
+                _app.Secrets.Set(EngineIds.OpenAi, _openAiKey.Text.Trim());
+            }
+
+            if (!string.IsNullOrWhiteSpace(_geminiKey.Text))
+            {
+                _app.Secrets.Set(EngineIds.Gemini, _geminiKey.Text.Trim());
+            }
+
+            if (!string.IsNullOrWhiteSpace(_claudeKey.Text))
+            {
+                _app.Secrets.Set(EngineIds.Claude, _claudeKey.Text.Trim());
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Saving API keys failed", ex);
+            ShowSaveError("API-Key konnte nicht gespeichert werden: " + ex.Message);
+            return;
+        }
+
         var c = _app.Config;
         c.Hotkey = _hkDictate.Value;
         c.Mode = _modeToggle.Checked ? RecordingModes.Toggle : RecordingModes.PushToTalk;
@@ -1046,25 +1435,10 @@ internal sealed class MainWindow : Form
         c.Hotkeys.ShowWindow = _hkShow.Value;
 
         c.Engine = _engOpenAi.Checked ? EngineIds.OpenAi : _engGemini.Checked ? EngineIds.Gemini : EngineIds.Npu;
-        c.Language = string.IsNullOrWhiteSpace(_language.Text) ? "de" : _language.Text.Trim().ToLowerInvariant();
+        c.Language = _language.SelectedIndex < Languages.Length ? Languages[Math.Max(0, _language.SelectedIndex)].Code : (string)_language.SelectedItem!;
         c.OpenAi.Model = string.IsNullOrWhiteSpace(_openAiModel.Text) ? new OpenAiSettings().Model : _openAiModel.Text.Trim();
         c.Gemini.Model = string.IsNullOrWhiteSpace(_geminiModel.Text) ? new GeminiSettings().Model : _geminiModel.Text.Trim();
         c.Vocabulary = _vocabulary.Lines.Select(l => l.Trim()).Where(l => l.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        if (!string.IsNullOrWhiteSpace(_openAiKey.Text))
-        {
-            _app.Secrets.Set(EngineIds.OpenAi, _openAiKey.Text.Trim());
-        }
-
-        if (!string.IsNullOrWhiteSpace(_geminiKey.Text))
-        {
-            _app.Secrets.Set(EngineIds.Gemini, _geminiKey.Text.Trim());
-        }
-
-        if (!string.IsNullOrWhiteSpace(_claudeKey.Text))
-        {
-            _app.Secrets.Set(EngineIds.Claude, _claudeKey.Text.Trim());
-        }
-
         var styleIndex = Array.FindIndex(_styleRadios, r => r.Checked);
         c.PostProcess.Style = DictationStyles.All[Math.Max(0, styleIndex)];
         c.PostProcess.Provider = _ppProvider.SelectedIndex switch
@@ -1079,6 +1453,8 @@ internal sealed class MainWindow : Form
         c.PostProcess.CustomPrompt = _ppCustom.Text.Trim();
         c.PostProcess.ResetToDefaultAfterUse = _ppResetAfterUse.Checked;
         c.PostProcess.DefaultStyle = DictationStyles.All[Math.Max(0, _ppDefaultStyle.SelectedIndex)];
+        c.Replacements = replacements;
+        c.PostProcess.AppStyles = appStyles;
         c.VoiceCommands.Enabled = _vcEnabled.Checked;
         c.VoiceCommands.SpokenPunctuation = _vcPunct.Checked;
 
@@ -1102,6 +1478,7 @@ internal sealed class MainWindow : Form
         c.OpenMode.AddSpace = _openSpace.Checked;
         c.OpenMode.UseSileroVad = _openSilero.Checked;
         c.OpenMode.StopOnLock = _openLock.Checked;
+        c.OpenMode.PauseInCalls = _openCalls.Checked;
         c.SilenceThreshold = (float)_silenceThreshold.Value;
 
         c.Microphone = _mic.SelectedIndex <= 0 ? string.Empty : (string)_mic.SelectedItem!;
